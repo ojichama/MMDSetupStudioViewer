@@ -3354,8 +3354,8 @@ int main(int argc, char** argv) {
                                             {"group", groupCardHeight(mdsui::DockLayout::kDefaultWidth), 0.0f,
                                              groupCardHeight(mdsui::DockLayout::kDefaultWidth), true}},
                                            mdsui::DockLayout::Right),
-                         {"ボーン", "制御 (Control)", "IKシステム", "モーフ", "VMDリスト", "剛体グループ"});
-    // VMD リストは左の列で、最初はしまってある（Win32 版の既定）。
+                         {"ボーン", "制御 (Control)", "IKシステム", "モーフ", "モーションリスト", "剛体グループ"});
+    // モーションリスト（保存の名前は vmd のまま）は左の列で、最初はしまってある（Win32 版の既定）。
     dock.Layout().Move(kCardVmd, mdsui::DockLayout::Left, 0);
     dock.Layout().SetShown(kCardVmd, false);
     // 「シェーディング」の画面（見た目の調整・照明・書き出し）。カードの並びはメインとは別に持つ。
@@ -4290,7 +4290,7 @@ int main(int argc, char** argv) {
                     }
                     ImGui::SameLine(0.0f, groupGap + mdsui::Sc(4.0f));
                     if (!shading) {
-                        if (mdsui::IconButton("##vmdList", Glyph::List, "VMDリスト（表示／非表示）",
+                        if (mdsui::IconButton("##vmdList", Glyph::List, "モーションリスト（表示／非表示）",
                                               dock.Shown(kCardVmd)))
                             dock.SetShown(kCardVmd, !dock.Shown(kCardVmd));
                         ImGui::SameLine();
