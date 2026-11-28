@@ -4089,16 +4089,12 @@ int main(int argc, char** argv) {
         const float gap = mdsui::Sc(8.0f);
         const float bodyTop = margin + barHeight + gap;
         const float bodyHeight = static_cast<float>(windowH) - 2.0f * bodyTop;
-        bool controlTight = false; // 「モデルを追う」をフレームの行に置けない幅か
         {
             // 制御カードは、列の幅が 380 を切ると数値の欄を次の行へ折り返すので高くなる。
-            // 300 を切ると「モデルを追う」もフレームの行に入らないので、もう 1 行ふえる。
             mdsui::DockLayout& layout = dock.Layout();
             const float columnWidth = layout.Width(layout.SideOf(kCardControl));
             const bool narrow = columnWidth < 380.0f;
-            controlTight = columnWidth < 300.0f;
-            layout.SetFixedHeight(kCardControl, (narrow ? kControlHeightNarrow : kControlHeight) +
-                                                    (controlTight ? 30.0f : 0.0f));
+            layout.SetFixedHeight(kCardControl, narrow ? kControlHeightNarrow : kControlHeight);
             layout.SetFixedHeight(kCardGroup, groupCardHeight(layout.Width(layout.SideOf(kCardGroup))));
         }
         light.Advance(std::min(io.DeltaTime, 0.1f));
@@ -4427,28 +4423,7 @@ int main(int argc, char** argv) {
                     session->RefreshPose();
                     meshDirty = true;
                 }
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextDisabled("フレーム");
-                ImGui::SameLine();
-                // フレームの欄。入力していない間は、いまのフレームを映す。確定すると、そのフレームへ移る。
-                static float frameField = 0.0f;
-                static bool frameActive = false;
-                if (!frameActive)
-                    frameField = static_cast<float>(session->Frame());
-                ImGui::SetNextItemWidth(mdsui::Sc(64.0f));
-                ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(mdsui::Sc(8.0f), mdsui::Sc(4.0f)));
-                ImGui::InputFloat("##frame", &frameField, 0.0f, 0.0f, "%.0f", ImGuiInputTextFlags_AutoSelectAll);
-                ImGui::PopStyleVar();
-                frameActive = ImGui::IsItemActive();
-                bool seek = ImGui::IsItemDeactivatedAfterEdit();
-                seek |= mdsui::ValueMenu("##frame", &frameField, 1, 0.0f, 1000000.0f, nullptr, false);
-                if (seek)
-                    session->Seek(std::max(0, static_cast<int>(frameField + 0.5f)));
-                ImGui::SameLine();
-                if (mdsui::PillButton("先頭へ", {0.0f, mdsui::Sc(24.0f)}, Pill::Soft))
-                    session->Rewind();
-                if (!controlTight)
-                    ImGui::SameLine(0.0f, mdsui::Sc(12.0f));
+                // フレームの欄と「先頭へ」は外した（フレームは下のタイムラインで動かせる）。
                 if (mdsui::Check("モデルを追う", &followModel) && followModel) {
                     // 入れ直したときは、いまの見え方のまま追いはじめる。
                     float p[3];
