@@ -49,3 +49,12 @@ _smoke_*.txt
 
 
 .ida-mcp
+
+# Local test leftovers
+a.out
+imgui.ini
+alt_test_tmp/
+hint_test_tmp/
+port/alt_test_tmp/
+port/hint_test_tmp/
+port/imgui.ini

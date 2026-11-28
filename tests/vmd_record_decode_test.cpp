@@ -61,7 +61,7 @@ namespace mikudancestudio {
 MMDApp::MMDApp() : state{} {
 }
 MMDApp* g_Block = nullptr;
-int LoadVmdMotion(MMDApp*, const wchar_t*);
+int LoadVmdMotion(MMDApp*, const wchar_t*, bool silent);
 int RegisterCameraKey(MMDApp*, const mdl::CameraClipboardRecord& record, int) {
     cameras.push_back(record);
     return 1;

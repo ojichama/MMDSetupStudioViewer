@@ -358,14 +358,16 @@ void InitModelTrackCursors(mdl::ModelRecord* model, float cursor, int physicsMod
                 continue;
             }
             boneActive[boneIndex] = 0;
-            std::memcpy(bone->rotQuat, rec.rotation, sizeof rec.rotation);
-            std::memcpy(bone->trans, rec.position, sizeof rec.position);
+            if (!g_motionMorphOnly) {
+                std::memcpy(bone->rotQuat, rec.rotation, sizeof rec.rotation);
+                std::memcpy(bone->trans, rec.position, sizeof rec.position);
+            }
             break;
         }
 
         const int cur = static_cast<int>(boneCursor[boneIndex]);
         const unsigned char mode = boneKeys[cur].physicsDisabled;
-        if (bone->hasRigidBody != 0) {
+        if (bone->hasRigidBody != 0 && !g_motionMorphOnly) {
             if (physicsMode >= 2)
                 NotifyBonePhysicsMode(m, boneIndex, mode);
             bone->physicsDisabled = mode;
@@ -486,7 +488,7 @@ void AdvanceModelKeyframes(mdl::ModelRecord* model, float cursor, int physicsMod
 
     // ==== section 3: bone tracks (0x4A3AA5) ===============================
     const int boneCnt = static_cast<int>(m->boneCount);
-    if (boneCnt > 0) {
+    if (boneCnt > 0 && !g_motionMorphOnly) {
         mdl::BoneKey* const keys = m->boneKeys;
         mikudancestudio::mdl::BoneRecord* const bones = m->boneTable;
         unsigned char* const active = state.boneTrackActive;

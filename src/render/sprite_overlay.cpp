@@ -19,6 +19,32 @@
 #include "vb_dump.hpp"
 
 namespace mikudancestudio {
+
+// ---------------------------------------------------------------------------
+// Live-viewer hook - NOT part of the port.  MMD marks every bone in the model
+// (640 of them here) and joins each to its tail with a V, plus one line per
+// active IK relationship.  That is unreadable on a dense model, so a front-end
+// can install a per-bone mask to thin the display down to the bones it cares
+// about, and suppress the relationship lines.  Disabled by default, so the
+// ported application keeps the original display.
+// ---------------------------------------------------------------------------
+namespace {
+const unsigned char* g_boneOverlayMask = nullptr;
+int g_boneOverlayMaskCount = 0;
+bool g_hideBoneRelationships = false;
+
+inline bool BoneOverlayHidden(int index) {
+    return g_boneOverlayMask != nullptr && index >= 0 && index < g_boneOverlayMaskCount &&
+           g_boneOverlayMask[index] == 0;
+}
+} // namespace
+
+void SetBoneOverlayFilter(const unsigned char* mask, int count, bool hideRelationships) {
+    g_boneOverlayMask = mask;
+    g_boneOverlayMaskCount = mask != nullptr ? count : 0;
+    g_hideBoneRelationships = hideRelationships;
+}
+
 namespace {
 
 struct SpriteVertex {
@@ -294,6 +320,7 @@ void PrepareFrameSpriteOverlay(MMDApp* app) {
                             const mdl::BoneType type = bone->type;
                             if ((flags & mdl::kBoneFlagVisible) == 0 ||
                                 type >= mdl::BoneType::FixedAxis || filtered(bone) ||
+                                BoneOverlayHidden(index) ||
                                 (bone->tailBone <= 0 && !(model->physicsMode == 2 &&
                                                           (flags & mdl::kBoneFlagTailIsBone) == 0)))
                                 continue;
@@ -347,7 +374,9 @@ void PrepareFrameSpriteOverlay(MMDApp* app) {
                                 continue;
                             auto* a = &bones[first];
                             auto* b = &bones[second];
-                            if ((a->flags & mdl::kBoneFlagVisible) == 0 ||
+                            if (g_hideBoneRelationships || BoneOverlayHidden(first) ||
+                                BoneOverlayHidden(second) ||
+                                (a->flags & mdl::kBoneFlagVisible) == 0 ||
                                 (b->flags & mdl::kBoneFlagVisible) == 0 || a->screenX == 393939 ||
                                 a->screenY == 393939 || b->screenX == 393939 ||
                                 b->screenY == 393939)
@@ -389,7 +418,7 @@ void PrepareFrameSpriteOverlay(MMDApp* app) {
                     auto* bone = &bones[index];
                     const std::uint16_t flags = bone->flags;
                     const mdl::BoneType type = bone->type;
-                    if ((flags & mdl::kBoneFlagVisible) == 0)
+                    if ((flags & mdl::kBoneFlagVisible) == 0 || BoneOverlayHidden(index))
                         continue;
 
                     float v0 = 0.0f;

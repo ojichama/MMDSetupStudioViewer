@@ -304,7 +304,46 @@ void CaptureAccessoryScreenTexture(MMDApp* app, D3DRenderer* sub,
 
 } // namespace
 
+// ---------------------------------------------------------------------------
+// Live-viewer hook - NOT part of the port.  A front-end that does not build
+// MMD's panels has no place to draw its own 3D decorations (manipulator
+// gizmos, selection highlights) inside the scene, because the whole envelope
+// from Clear to EndScene lives in this function.  The callback runs once per
+// frame with WORLD/VIEW/PROJECTION already installed, after MMD's collision
+// debug pass and before its operation axis.  Unset by default, so the ported
+// application is unchanged.
+// ---------------------------------------------------------------------------
+namespace {
+SceneOverlayCallback g_sceneOverlay = nullptr;
+SceneViewPassCallback g_sceneViewPass = nullptr;
+} // namespace
+
+void SetSceneOverlayCallback(SceneOverlayCallback callback) {
+    g_sceneOverlay = callback;
+}
+
+void SetSceneViewPassCallback(SceneViewPassCallback callback) {
+    g_sceneViewPass = callback;
+}
+
+namespace {
+void RenderFrameScenePass(MMDApp* app);
+} // namespace
+
+// Live-viewer hook (see SetSceneViewPassCallback).  Without a callback this is
+// exactly one pass, so the ported application is unchanged.
 void RenderFrameScene(MMDApp* app) {
+    if (g_sceneViewPass == nullptr) {
+        RenderFrameScenePass(app);
+        return;
+    }
+    for (int pass = 0; g_sceneViewPass(app, pass); ++pass)
+        RenderFrameScenePass(app);
+}
+
+namespace {
+
+void RenderFrameScenePass(MMDApp* app) {
     D3DRenderer* sub = app->Renderer();
     if (sub == nullptr)
         return;
@@ -395,6 +434,13 @@ void RenderFrameScene(MMDApp* app) {
         device->SetRenderState(D3DRS_LIGHTING, TRUE);
     }
 
+    // Must stay ahead of the operation axis: while a bone is dragged that call
+    // leaves its scaled axis matrix in WORLD and clears the Z buffer, and the
+    // overlay reads WORLD as the frame transform and depth-tests against the
+    // model.
+    if (g_sceneOverlay != nullptr)
+        g_sceneOverlay(app, device);
+
     // 0x46E556..0x46E592: selected-bone local/global operation axis.
     if (app->CameraMode() == 0 && app->PlaybackActive() == 0 &&
         app->FrameCopyOrPhysicsDialog() == 0) {
@@ -412,5 +458,7 @@ void RenderFrameScene(MMDApp* app) {
     mme::EndScene(app, device);
     DumpAccessoryScreenTexture(app, device);
 }
+
+} // namespace
 
 } // namespace mikudancestudio

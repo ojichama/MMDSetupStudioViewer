@@ -212,7 +212,35 @@ void AttachToBone(MMDApp* app, Matrix* world, int boneIndex) {
     api.multiply(world, world, BoneMatrix(bone));
 }
 
+// ---------------------------------------------------------------------------
+// Live-viewer hook - NOT part of the port.  In free view SetupFrameWorldTransform
+// below pins the orbit focus to the origin unless MMD's camera-reference
+// checkboxes select the model root (operation-center bone) or the selected
+// bone.  Neither follows a motion that translates the model away from the
+// origin, so a front-end without those checkboxes can install an explicit
+// focus point here.  Disabled by default, so the ported application keeps the
+// original behaviour.
+// ---------------------------------------------------------------------------
+bool g_customFocus = false;
+float g_customFocusPoint[3]{};
+bool g_centeredOrthoDepth = false; // see SetCenteredOrthoDepth
+
 } // namespace
+
+void SetCenteredOrthoDepth(bool on) {
+    g_centeredOrthoDepth = on;
+}
+
+void SetCustomViewFocus(const float* focus) {
+    if (focus == nullptr) {
+        g_customFocus = false;
+        return;
+    }
+    g_customFocus = true;
+    g_customFocusPoint[0] = focus[0];
+    g_customFocusPoint[1] = focus[1];
+    g_customFocusPoint[2] = focus[2];
+}
 
 void InitAccessoryRecord(void* object) {
     mdl::AccessoryRecord& accessory = *mdl::Accessory(object);
@@ -499,6 +527,11 @@ void SetupFrameWorldTransform(MMDApp* app) {
         const int selected = model->selectedBone;
         if (selected >= 0)
             BoneWorldPosition(model->boneTable[selected], focus);
+    } else if (g_customFocus) {
+        // Live-viewer hook (see SetCustomViewFocus).
+        focus[0] = g_customFocusPoint[0];
+        focus[1] = g_customFocusPoint[1];
+        focus[2] = g_customFocusPoint[2];
     }
     api.translation(&translation, -focus[0], -focus[1], -focus[2]);
 
@@ -554,6 +587,8 @@ void SetupFrameWorldTransform(MMDApp* app) {
         projection.m[0][0] = -2.0f / app->CameraDistance();
         projection.m[1][1] = sub->aspectRatio * projection.m[0][0];
         projection.m[2][2] = 0.0013f;
+        if (g_centeredOrthoDepth) // live-viewer hook: the focus sits at z = 0.5
+            projection.m[3][2] = 0.5f + 0.0013f * app->CameraDistance();
         projection.m[3][3] = 1.0f;
         device->SetTransform(D3DTS_PROJECTION, reinterpret_cast<const D3DMATRIX*>(&projection));
     }

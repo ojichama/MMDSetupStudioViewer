@@ -41,6 +41,8 @@ namespace {
 
 // Device is registered with the embedded effect engine. Lazy Initialize checks standard-effect availability.
 bool g_deviceRegistered = false;
+// 既定は有効。移植アプリの挙動は変わらない。
+bool g_hostEnabled = true;
 // Main window registered with MME (refreshed per frame; during WM_CREATE initialization the handle may
 // not yet have been stored in app->Hwnd()).
 HWND g_registeredWindow = nullptr;
@@ -137,9 +139,19 @@ int ProbeNotEditMode(HWND mainWindow) {
 // (0x18006e828/0x18006e830). Equivalent bridge behavior: no Present notifications (see
 // frame_driver.cpp section 9), one notification before and after Reset (device_reset.cpp,
 // OnResetDevice immediately after Reset, before InitRenderStates).
+void SetHostEnabled(bool enabled) {
+    g_hostEnabled = enabled;
+}
+
+bool HostEnabled() {
+    return g_hostEnabled;
+}
+
 void OnDeviceCreated(MMDApp* app, HWND hwnd) {
     g_deviceRegistered = false;
     g_registeredWindow = nullptr;
+    if (!g_hostEnabled)
+        return;
     D3DRenderer* renderer = app->Renderer();
     if (renderer == nullptr || renderer->device == nullptr)
         return;

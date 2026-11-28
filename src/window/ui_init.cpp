@@ -191,8 +191,10 @@ void ClearTimelineAndCurveDCs(MMDApp* app) {
     DeleteObject(blackPen);
 }
 
-static bool LoadPngTexture(MMDApp* app, IDirect3DDevice9* device, WORD resourceId,
-                           IDirect3DTexture9** output) {
+// Not static: a front-end that does not build MMD's panels still needs the
+// embedded HUD sprite sheet for the bone markers and the text overlay.
+bool LoadPngTexture(MMDApp* app, IDirect3DDevice9* device, WORD resourceId,
+                    IDirect3DTexture9** output) {
     HMODULE module = static_cast<HMODULE>(app->HInstance());
     HRSRC info = FindResourceA(module, MAKEINTRESOURCEA(resourceId), "PNG");
     if (info == nullptr)

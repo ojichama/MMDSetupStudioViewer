@@ -389,6 +389,8 @@ int SeekModelFrame(mdl::ModelRecord& model, int frameArg, int physicsMode) {
     const auto frame = static_cast<std::uint32_t>(frameArg);
     SeekDisplayTrack(model, frame);
     int result = SeekMorphTracks(model, frame);
+    if (g_motionMorphOnly)
+        return result;
     const int count = static_cast<int>(model.boneCount);
     for (int index = 0; index < count; ++index) {
         mdl::BoneRecord& bone = model.boneTable[index];

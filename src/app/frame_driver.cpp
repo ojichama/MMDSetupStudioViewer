@@ -593,6 +593,10 @@ void FrameDriver(MMDApp* app) {
                 hr = mme::Present(app, device, &r, &r, s.state.floatingWindow, nullptr);
             } else {
                 RECT r = s.ViewportRect(); // 0xA0D40
+                if (const RECT* custom = CustomPresentRect()) // live-viewer hook
+                    r = *custom;
+                if (PrePresentCallback cb = GetPrePresentCallback()) // live-viewer hook
+                    cb(app, device, &r);
                 hr = mme::Present(app, device, &r, &r, static_cast<HWND>(s.Hwnd()), nullptr);
             }
             if (hr == D3DERR_DEVICELOST) {

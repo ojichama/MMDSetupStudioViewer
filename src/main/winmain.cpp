@@ -23,6 +23,7 @@
 #include <cstdio>
 
 #include "mikudancestudio/globals.hpp"
+#include "mikudancestudio/live_reload.hpp"
 #include "mikudancestudio/mmd_app.hpp"
 #include "mikudancestudio/ported_funcs.hpp"
 #include "mme_host_api.h"
@@ -129,6 +130,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             timeLow = nowLow;
             timeHigh = nowHigh;
 
+            // Live reload (not part of the port): inert unless
+            // MIKUDANCESTUDIO_LIVE_PMX names a file.
+            LiveReloadPoll(app);
 #ifdef MIKUDANCESTUDIO_DIAG
             DWORD pumpT0 = pumpStats != nullptr ? timeGetTime() : 0;
 #endif

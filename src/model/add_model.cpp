@@ -34,7 +34,8 @@ namespace {
 
 } // namespace
 
-void LoadModelFile(MMDApp* app, const wchar_t* path) { // 0x460430
+void LoadModelFile(MMDApp* app, const wchar_t* path,
+                   std::uint8_t showInfo) { // 0x460430
     HWND hwnd = static_cast<HWND>(app->Hwnd());
     int slot = 0;
     while (app->ModelSlot(slot) != nullptr) {
@@ -63,7 +64,7 @@ void LoadModelFile(MMDApp* app, const wchar_t* path) { // 0x460430
     ModelInitDefaults(model); // 0x4A8DC0
 
     if (ModelLoadPMD(model, hwnd, path, app->Renderer(), 1,
-                     1,                       // a6: box gate
+                     showInfo,                // a6: box gate (1 in the port)
                      app->EnglishUI(),        // a7: -> m+12740
                      app->Physics(),          // a8: -> m+60 scene
                      app->PathWorkspace())) { // 0x4BF3E0

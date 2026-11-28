@@ -125,7 +125,23 @@ const char kJpModelMismatch[] = // 0x52CB48 "... %s ..."
 } // namespace
 
 // ---- VA 0x00434B60 --------------------------------------------------------
-int LoadVmdMotion(MMDApp* app, const wchar_t* fileName) { // VA 0x00434B60
+
+// ---------------------------------------------------------------------------
+// Live reload hook - NOT part of the port.  With silent set, the loader asks
+// nothing and reports nothing: the model-name mismatch prompt is answered as
+// if the operator pressed OK, and the error boxes are skipped (every caller
+// of those already bails out on its own right afterwards).  silent is false
+// on every ported path, so the original behaviour is unchanged.
+// ---------------------------------------------------------------------------
+static int MessageBoxSilenced(bool silent, HWND hwnd, const char* text, const char* caption,
+                              UINT type) {
+    if (silent)
+        return IDOK;
+    return MessageBoxA(hwnd, text, caption, type);
+}
+
+int LoadVmdMotion(MMDApp* app, const wchar_t* fileName,
+                  bool silent) { // VA 0x00434B60
     auto& s = *app;
     mdl::ModelRecord* const model = app->SelectedModel();
 
@@ -149,7 +165,7 @@ int LoadVmdMotion(MMDApp* app, const wchar_t* fileName) { // VA 0x00434B60
             sprintf_s(text, 0x100, kJpCannotOpen, openErr);
         // Caption is the global empty Locale string in the reference
         // (x64 0x7FF7CB48D1F1 -> 0x7FF7CB54A2B0), not a title constant.
-        MessageBoxA(hwnd, text, "", 0);
+        MessageBoxSilenced(silent, hwnd, text, "", 0);
         return 0;
     }
 
@@ -167,7 +183,7 @@ int LoadVmdMotion(MMDApp* app, const wchar_t* fileName) { // VA 0x00434B60
         flavor = 2;
         nameLen = 20;
     } else {
-        MessageBoxA(hwnd, english ? "This is not Vocaloid Motion Data file !!" : kJpNotVmd,
+        MessageBoxSilenced(silent, hwnd, english ? "This is not Vocaloid Motion Data file !!" : kJpNotVmd,
                     english ? "load motion file" : kJpTitleMotionLoad, 0);
         _close(fileHandle);
         return 0;
@@ -177,7 +193,7 @@ int LoadVmdMotion(MMDApp* app, const wchar_t* fileName) { // VA 0x00434B60
     if (s.CameraMode() != 0) {
         // ==== camera / light / self-shadow motion =========================
         if (ver == 2 && std::memcmp(text, kCameraLightName, 13) != 0) {
-            MessageBoxA(hwnd,
+            MessageBoxSilenced(silent, hwnd,
                         english ? "This motion file has not cammera,light,shadow data."
                                 : kJpNoCamLightShadow,
                         english ? "load motion data" : kJpTitleMotionLoad, 0);
@@ -199,7 +215,7 @@ int LoadVmdMotion(MMDApp* app, const wchar_t* fileName) { // VA 0x00434B60
             _read(fileHandle, &scratch, 4);
         }
         if (_read(fileHandle, &count, 4) == 0) {
-            MessageBoxA(hwnd,
+            MessageBoxSilenced(silent, hwnd,
                         english ? "This motion data has not camera/light data !!" : kJpNoCamLight,
                         english ? "load motion data" : kJpTitleMotionLoad, 0);
             _close(fileHandle);
@@ -308,7 +324,7 @@ int LoadVmdMotion(MMDApp* app, const wchar_t* fileName) { // VA 0x00434B60
     // ==== model motion =====================================================
     if (std::strcmp(text, model->name) != 0) {
         if (std::memcmp(text, kCameraLightName, 13) == 0) {
-            MessageBoxA(hwnd, english ? "This motion data if camera/light data !!" : kJpIsCamLight,
+            MessageBoxSilenced(silent, hwnd, english ? "This motion data if camera/light data !!" : kJpIsCamLight,
                         english ? "load motion data" : kJpTitleMotionLoad, 0);
             _close(fileHandle);
             return 0;
@@ -321,7 +337,7 @@ int LoadVmdMotion(MMDApp* app, const wchar_t* fileName) { // VA 0x00434B60
                       text);
         else
             sprintf_s(buffer, 0x100, kJpModelMismatch, text);
-        if (MessageBoxA(hwnd, buffer, english ? "load motion data" : kJpTitleMotionLoad,
+        if (MessageBoxSilenced(silent, hwnd, buffer, english ? "load motion data" : kJpTitleMotionLoad,
                         1 /*MB_OKCANCEL*/) != IDOK /*IDOK*/) {
             _close(fileHandle);
             return 0;
@@ -504,10 +520,10 @@ int LoadVmdMotion(MMDApp* app, const wchar_t* fileName) { // VA 0x00434B60
 // Wide-path entry used by the ported file dialog (0x461300's GetOpenFileNameW
 // buffer) and the drop handler.  The x64 original opens the wide path
 // directly via _wsopen_s (0x7FF7CB48D1B7) - no code-page conversion.
-void LoadVmdFile(const wchar_t* path) {
+void LoadVmdFile(const wchar_t* path, bool silent) {
     if (g_Block == nullptr)
         return;
-    LoadVmdMotion(g_Block, path);
+    LoadVmdMotion(g_Block, path, silent);
 }
 
 } // namespace mikudancestudio

@@ -23,6 +23,15 @@ namespace mme {
 // app->Hwnd() is not assigned yet; pass the window handle received by InitD3D.
 void OnDeviceCreated(MMDApp* app, HWND hwnd);
 
+// Live-viewer hook - NOT part of the port.  With the host switched off,
+// OnDeviceCreated leaves the device unregistered, so every per-frame
+// wrapper below takes its existing !g_deviceRegistered path and calls the
+// device directly.  MMEffect is then completely out of the render path and
+// cannot stall BeginScene on a failed lazy initialization.  Defaults to
+// enabled, so the ported application is unaffected.
+void SetHostEnabled(bool enabled);
+bool HostEnabled();
+
 // Called before device destruction (application shutdown/device release paths).
 void OnDeviceDestroyed(MMDApp* app);
 

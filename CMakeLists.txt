@@ -77,6 +77,7 @@ add_library(mikudancestudio_core STATIC
     src/media/media_load.cpp
     src/window/command_impl.cpp
     src/app/frame_driver.cpp
+    src/app/live_reload.cpp
     src/app/playback_catchup.cpp
     src/app/playback_state.cpp
     src/app/timeline_advance.cpp
@@ -267,6 +268,23 @@ target_link_libraries(MikuDanceStudio PRIVATE
     user32
 )
 
+# ---------------------------------------------------------------------------
+# MikuDanceViewer - NOT part of the port.  物理・ボーン・IK 確認用の
+# フロントエンド。移植済みコアをそのまま使い、UI だけ差し替える実験台。
+# ---------------------------------------------------------------------------
+add_executable(MikuDanceViewer WIN32
+    src/main/viewer_main.cpp
+    src/main/viewer_ui.cpp
+    src/main/viewer_clash.cpp
+    res/viewer/viewer.rc
+)
+target_link_libraries(MikuDanceViewer PRIVATE
+    mikudancestudio_core
+    winmm
+    dsound
+    user32
+)
+
 # gen_resources.res re-embeds the original .rsrc byte-exact; link.exe accepts
 # .res directly as an input file (CMake itself would classify it as <None>).
 # /MANIFEST:NO keeps the linker from adding a default manifest on top of the
@@ -356,6 +374,13 @@ target_link_libraries(MMEffect PRIVATE
     advapi32
 )
 target_link_libraries(MikuDanceStudio PRIVATE MMEffect)
+target_link_libraries(MikuDanceViewer PRIVATE MMEffect)
+
+# ビューアは原版 MMD から抜き出した gen_resources*.res を一切リンクしない。
+# トゥーン・HUD スプライト・スキンエフェクト・アイコン・マニフェストはすべて
+# res/viewer/ の自作品（gen_viewer_assets.py で生成）を viewer.rc から埋め込む。
+# マニフェストも viewer.rc 側にあるので、リンカの既定マニフェストは止める。
+target_link_options(MikuDanceViewer PRIVATE "/MANIFEST:NO")
 
 # Resource IDs are distinct from the host. Icon child IDs are explicit too.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -820,6 +845,9 @@ if(BUILD_TESTING)
     add_executable(bullet_simulation_test tests/bullet_simulation_test.cpp)
     target_link_libraries(bullet_simulation_test PRIVATE BULLET275::BULLET275)
     add_test(NAME bullet_simulation COMMAND bullet_simulation_test)
+    add_executable(viewer_clash_test tests/viewer_clash_test.cpp src/main/viewer_clash.cpp)
+    target_link_libraries(viewer_clash_test PRIVATE BULLET275::BULLET275)
+    add_test(NAME viewer_clash COMMAND viewer_clash_test)
     add_executable(physics_gizmo_reset_test tests/physics_gizmo_reset_test.cpp)
     target_include_directories(physics_gizmo_reset_test PRIVATE include)
     target_link_libraries(physics_gizmo_reset_test PRIVATE mikudancestudio_core MMEffect dsound)

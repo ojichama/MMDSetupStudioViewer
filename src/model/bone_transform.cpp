@@ -290,6 +290,22 @@ void WorldFromParent(mdl::BoneRecord& bone, const mdl::BoneRecord& parent, D3* d
     std::memcpy(bone.matWorld, &t, sizeof(t));
 }
 
+// Same, but a bone without a parent (parent < 0) takes the root form of
+// phase A (0x494999): world = local, rotation mirror = identity.  The
+// original indexed boneRecords[-1] here (a PMX bone with no parent and a
+// grant flag reaches the post-IK pass), reading memory before the table.
+void WorldFromParentOrRoot(mdl::BoneRecord& bone, mdl::BoneRecord* boneRecords, D3* d3) {
+    if (bone.parent >= 0) {
+        WorldFromParent(bone, boneRecords[bone.parent], d3);
+        return;
+    }
+    std::memcpy(bone.matInit, bone.matLocal, sizeof(bone.matInit));
+    D3DXMATRIXF id;
+    std::memset(&id, 0, sizeof(id));
+    id.m[0][0] = id.m[1][1] = id.m[2][2] = id.m[3][3] = 1.0f;
+    std::memcpy(bone.matWorld, &id, sizeof(id));
+}
+
 // World position of `bone`: the matrix at +52 applied to the rest position
 // at +308.  The original v63[13]/[17]/[21]/[25] indices were relative to
 // the bone record; `mw` is already rebased to +52, so they become 0/4/8/12.
@@ -903,7 +919,7 @@ void BoneTransform_CcdIk(D3& d3, const mdl::ModelRecord* m, mdl::BoneRecord* bon
                     const bool j3 = (physicsMode == 3);
                     if ((linkedBone.hasRigidBody & (linkedBone.physicsDisabled == 0 ? 1 : 0) &
                          (j3 ? 1 : 0)) == 0) {
-                        WorldFromParent(linkedBone, boneRecords[linkedBone.parent], &d3);
+                        WorldFromParentOrRoot(linkedBone, boneRecords, &d3);
                         if (((physicsMode == 1 ||
                               (physicsMode >= 2 && linkedBone.physicsDisabled == 0)) &
                              linkedBone.hasRigidBody) == 0)
@@ -914,7 +930,7 @@ void BoneTransform_CcdIk(D3& d3, const mdl::ModelRecord* m, mdl::BoneRecord* bon
                 // chain root world recompute (0x496748)
                 {
                     mdl::BoneRecord& root = ikRoot;
-                    WorldFromParent(root, boneRecords[root.parent], &d3);
+                    WorldFromParentOrRoot(root, boneRecords, &d3);
                     if (((physicsMode == 1 || (physicsMode >= 2 && root.physicsDisabled == 0)) &
                          root.hasRigidBody) == 0)
                         std::memcpy(root.matExtra, root.matInit, sizeof(root.matExtra));
@@ -1009,7 +1025,7 @@ void BoneTransform_PostIkPass(D3& d3, mdl::BoneRecord* boneRecords, int boneCoun
             bone.physicsOffset[1] += inhY;
             bone.physicsOffset[2] += inhZ;
         }
-        WorldFromParent(bone, boneRecords[bone.parent], &d3);
+        WorldFromParentOrRoot(bone, boneRecords, &d3);
         if (CopyGate(bone, physicsMode)) // 0x49706F
             std::memcpy(bone.matExtra, bone.matInit, sizeof(bone.matExtra));
     }

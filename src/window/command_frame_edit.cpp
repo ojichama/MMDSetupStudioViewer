@@ -1177,7 +1177,7 @@ static void OpenModelFile(MMDApp* app, HWND hwnd) {
 // accessory-frame references (0x9DD70 +0x230/+0x234 and the 0x384
 // blob +0x10/+0x0C); ApplyModelComboSelection.
 // ------------------------------------------------------------------
-static void DeleteSelectedModel(MMDApp* app, HWND hwnd) {
+static void DeleteSelectedModel(MMDApp* app, HWND hwnd, bool confirm) {
     if (app->EnglishNameDialog() != nullptr) {
         return; // was: break (switch exit)
     }
@@ -1204,10 +1204,12 @@ static void DeleteSelectedModel(MMDApp* app, HWND hwnd) {
     } else {
         sprintf_s(text, 0x100, kMsgDelModelJp, record.name);
     }
-    const std::uint32_t flags =
-        app->state.floatingWindow != 0 ? (MB_OKCANCEL | MB_TOPMOST) : MB_OKCANCEL;
-    if (MessageBoxA(hwnd, text, kCaptionDelModelJp, flags) != IDOK) {
-        return; // was: break (switch exit)
+    if (confirm) {
+        const std::uint32_t flags =
+            app->state.floatingWindow != 0 ? (MB_OKCANCEL | MB_TOPMOST) : MB_OKCANCEL;
+        if (MessageBoxA(hwnd, text, kCaptionDelModelJp, flags) != IDOK) {
+            return; // was: break (switch exit)
+        }
     }
     if (app->FrameCopyOrPhysicsDialog() != 0) {
         SeekSelectedModelToCurrentFrame(app);
@@ -1531,7 +1533,7 @@ void HandleFrameEditControl(MMDApp* app, HWND hwnd, std::uint16_t id, std::uint1
         break;
 
     case panel::kDeleteModelButton: // delete model (0x0047FCF5) -> DeleteSelectedModel
-        DeleteSelectedModel(app, hwnd);
+        DeleteSelectedModel(app, hwnd, true);
         break;
 
     // ------------------------------------------------------------------
@@ -1698,6 +1700,16 @@ void HandleFrameEditControl(MMDApp* app, HWND hwnd, std::uint16_t id, std::uint1
         // default chain.
         break;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Live reload hook - NOT part of the port.  Same teardown as the panel's
+// delete-model button, without the confirmation dialog, for the watcher in
+// src/app/live_reload.cpp.  The caller selects the model in the model combo
+// first, exactly as a click would.
+// ---------------------------------------------------------------------------
+void DeleteSelectedModelNoConfirm(MMDApp* app, HWND hwnd) {
+    DeleteSelectedModel(app, hwnd, false);
 }
 
 } // namespace mikudancestudio

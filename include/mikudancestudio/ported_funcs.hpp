@@ -79,7 +79,11 @@ void InitFlagSubsystem(MMDApp* app);                  // VA 0x00461E00
 
 // ---- file loaders reached from startup dispatch ---------------------------
 void LoadSceneFile();                                 // VA 0x00458F80 (.pmm)
-void LoadModelFile(MMDApp* app, const wchar_t* path); // VA 0x00460430 (.pmd/.pmx)
+void LoadModelFile(MMDApp* app, const wchar_t* path,
+                   std::uint8_t showInfo = 1);        // VA 0x00460430 (.pmd/.pmx)
+// showInfo forwards ModelLoadPMD's a6 message-box gate.  Every ported call
+// site keeps the original constant 1; only the live-reload watcher passes 0
+// so an automatic reload does not stop on the model-information dialog.
 void LoadAccessoryFile(const wchar_t* path);          // VA 0x00460B30 (.x)
 
 // ---- model object chain (0x460430 -> 0x4A8DC0 -> 0x4BF3E0) ---------------
@@ -119,6 +123,9 @@ void NotifyBonePhysicsMode(mdl::ModelRecord* model, int boneIdx,
                            unsigned char mode); // VA 0x00499B50
 int SeekModelFrame(mdl::ModelRecord& model, int frame,
                    int physicsMode);         // VA 0x004B4260 (frame seek)
+// Viewer extension (not in the original): while on, the three functions above
+// apply morph keys only and leave bone poses untouched. Track cursors still move.
+inline bool g_motionMorphOnly = false;
 void FinishAviRecord(MMDApp* app);           // VA 0x00464A00
                                              // (recording-end epilogue; full port)
 void StopPlayback(MMDApp* app);              // VA 0x004341E0
@@ -208,6 +215,9 @@ void CommandDispatch(HWND ctrl, WPARAM wParam);   // VA 0x0047E8A0 (68KB)
 void SaveFlagSubsystem(MMDApp*);                  // VA 0x00461FA0
 void HandleWindowSize(MMDApp*);                   // VA 0x00443300
 void RefreshMainWindowViewport(MMDApp*);          // VA 0x0042C810
+// Live-viewer hook (not part of the port): pin the 3D view to an explicit
+// client rect instead of MMD's panel-based layout.  nullptr restores it.
+void SetCustomViewport(const RECT* rect);
 void RefreshSeparateWindowViewport(MMDApp*);      // VA 0x004290F0
 void HandleWindowPaint(MMDApp*);                  // VA 0x0047C0A0
 LRESULT HandleNotify(HWND, UINT, WPARAM, LPARAM); // VA 0x004398B0
@@ -329,6 +339,49 @@ int NvapiInitChain();                                                // VA 0x004
 int NvapiStereoCaps(int arg);                                        // VA 0x004CAF10 (0/status/-3)
 int NvapiStereoSupportGate();                                        // VA 0x004CB210 (0/status/-3)
 void PostViewRefresh(MMDApp*);                                       // VA 0x0040D130
+// Identity-fills the camera attachment basis.  SetupFrameWorldTransform
+// multiplies the view rotation by it on every free-view frame
+// (debug_geometry.cpp), so a front-end that never runs MMD's view-reset
+// menu must call this once at startup or the basis stays zeroed.
+void ResetCameraAttachmentBasis(MMDApp*);                            // part of 0x0047EF30
+// Live-viewer hook (not part of the port): pin the free-view orbit focus to an
+// explicit world point instead of the origin.  nullptr restores it.
+void SetCustomViewFocus(const float* focus);
+// Loads one of the embedded PNG resources into a texture (ui_init.cpp).
+// Declared through forward declarations so this header stays free of d3d9.h.
+}  // namespace mikudancestudio
+struct IDirect3DDevice9;
+struct IDirect3DTexture9;
+namespace mikudancestudio {
+bool LoadPngTexture(MMDApp* app, IDirect3DDevice9* device, unsigned short resourceId,
+                    IDirect3DTexture9** output);
+// Live-viewer hooks (not part of the port).
+// Thins MMD's bone overlay: bones whose mask byte is 0 get no marker and no
+// line, and the IK relationship lines can be dropped. nullptr restores it.
+void SetBoneOverlayFilter(const unsigned char* mask, int count, bool hideRelationships);
+// Runs inside the scene envelope each frame, after MMD's debug geometry and
+// with WORLD/VIEW/PROJECTION installed, so a front-end can draw its own 3D
+// decorations. nullptr disables it.
+using SceneOverlayCallback = void (*)(MMDApp*, IDirect3DDevice9*);
+void SetSceneOverlayCallback(SceneOverlayCallback callback);
+// Called before each render pass of a frame with the pass index; the scene is
+// drawn again for as long as it returns true, so a front-end can split the view
+// by installing another camera and viewport per pass. nullptr means one pass.
+using SceneViewPassCallback = bool (*)(MMDApp*, int pass);
+void SetSceneViewPassCallback(SceneViewPassCallback callback);
+// Present this rect instead of ViewportRect (the last pass's pane). nullptr
+// restores the original behaviour.
+void SetCustomPresentRect(const RECT* rect);
+const RECT* CustomPresentRect();
+// Called right before the windowed Present with the rect about to be shown.
+// The back buffer still holds the frame here (it is discarded after Present),
+// so a front-end can read it even when the window is covered. nullptr = none.
+using PrePresentCallback = void (*)(MMDApp*, IDirect3DDevice9*, const RECT*);
+void SetPrePresentCallback(PrePresentCallback callback);
+PrePresentCallback GetPrePresentCallback();
+// Keeps the orbit focus at mid depth in the orthographic projection instead of
+// clipping geometry between the focus and the eye when zoomed in.
+void SetCenteredOrthoDepth(bool on);
 
 // ---- file loaders reached from the command dialogs ------------------------
 void LoadVpdFile(const wchar_t* path); // VA 0x00418A10 (src/io/vpd_file.cpp)
@@ -343,9 +396,10 @@ void LoadSceneV2(MMDApp* app, int fd);                   // VA 0x00450000 (v2 lo
                                                          //  phase 1)
 void LoadSceneV1(MMDApp* app, int fd);                   // VA 0x0045916D..0x45E7F7 (v1
                                                          //  loader body inside sub_458F80)
-void LoadVmdFile(const wchar_t* path);                   // wide-path wrapper of
+void LoadVmdFile(const wchar_t* path, bool silent = false);                   // wide-path wrapper of
                                                          //  LoadVmdMotion (VA 0x00434B60)
-int LoadVmdMotion(MMDApp* app, const wchar_t* fileName); // VA 0x00434B60 (wide
+int LoadVmdMotion(MMDApp* app, const wchar_t* fileName,
+                  bool silent = false); // VA 0x00434B60 (wide
                                                          //  path, _wsopen_s per x64
                                                          //  0x7FF7CB48D1B7)
 void PanelPaint(MMDApp* app);                            // VA 0x00414610 (ui_panel_paint.cpp)

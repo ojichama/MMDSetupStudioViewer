@@ -1,0 +1,88 @@
+# Mac 用のビューア（MMDSetupStudioViewer.app）を、GitHub の Mac（Apple Silicon）で作って確かめる。
+# 使っている外のソースは、Windows で使っているものと同じ版（中身を照合済み）:
+#   Dear ImGui v1.93.0-docking、ufbx v0.23.1、stb_image v2.32（nothings/stb 9f755b6）
+name: mac-build
+
+on:
+  push:
+    branches: [main]
+    paths: ["port/**", "src/**", "include/**", "recipes/**", ".github/workflows/mac-build.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: repo
+
+      - name: 外のソースと SDL3
+        run: |
+          set -euo pipefail
+          brew install sdl3 pkg-config
+          pkg-config --modversion sdl3
+          mkdir -p tools/imgui tools/stb
+          curl -sSL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.0-docking.tar.gz | tar xz -C tools/imgui
+          curl -sSL https://github.com/ufbx/ufbx/archive/refs/tags/v0.23.1.tar.gz | tar xz -C tools
+          curl -sSL -o tools/stb/stb_image.h https://raw.githubusercontent.com/nothings/stb/9f755b604db3492df2cbeb39bf84b81e3e3932e3/stb_image.h
+          echo "deb4f18c9ca21b751a1323019031c94c0bf5ca1d2929ef5913cc56f00aab6e91  tools/stb/stb_image.h" | shasum -a 256 -c
+          ls tools tools/imgui
+
+      - name: ビルド（mac_build.sh）
+        working-directory: repo
+        run: |
+          set -o pipefail
+          JOBS=$(sysctl -n hw.ncpu) bash port/tools/mac_build.sh 2>&1 | tee mac_build.log
+
+      - name: コンパイルの失敗の中身
+        if: failure()
+        working-directory: repo
+        run: |
+          for f in $(grep -l ' error: ' out/port/mac/*/*.log 2>/dev/null); do
+            echo "==== $f"; grep -m 20 ' error: ' "$f"; done
+
+      - name: テスト（引数の要らないもの）
+        working-directory: repo/out/port/mac
+        run: |
+          rc=0
+          for t in dock_layout_test bone_filter_test ortho_grid_test file_watch_test theme_store_test ui_settings_test vmd_list_test palette_test imgui_border_test pmx_frames_test; do
+            if [ -x "./$t" ]; then
+              echo "== $t"; "./$t" || { echo "FAILED: $t"; rc=1; }
+            else
+              echo "無い: $t"; rc=1
+            fi
+          done
+          exit $rc
+
+      - name: 画面を 1 枚撮る（Metal で描けるか）
+        continue-on-error: true
+        working-directory: repo
+        run: |
+          python3 port/tools/make_test_pmx.py out/port/mac/box.pmx
+          cd out/port/mac
+          ./mds_viewer_min box.pmx --screenshot shot.bmp --frames 30 --size 1280x800 2>&1 | tail -40
+          ls -la shot.bmp
+          sips -s format png shot.bmp --out shot.png
+          APP_BIN=MMDSetupStudioViewer.app/Contents/MacOS/MMDSetupStudioViewer
+          "$APP_BIN" box.pmx --screenshot app_shot.bmp --frames 30 --size 1280x800 2>&1 | tail -20
+          sips -s format png app_shot.bmp --out app_shot.png
+
+      - name: .app の中身
+        if: always()
+        working-directory: repo/out/port/mac
+        run: |
+          ls -la MMDSetupStudioViewer.app/Contents/MacOS MMDSetupStudioViewer.app/Contents/Frameworks MMDSetupStudioViewer.app/Contents/Resources || true
+          otool -L MMDSetupStudioViewer.app/Contents/MacOS/MMDSetupStudioViewer || true
+          codesign --verify --deep --strict MMDSetupStudioViewer.app && echo "署名: ok" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-viewer
+          if-no-files-found: warn
+          path: |
+            repo/out/port/mac/*.zip
+            repo/out/port/mac/*.png
+            repo/mac_build.log

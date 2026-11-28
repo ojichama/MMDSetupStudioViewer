@@ -15,6 +15,56 @@
 
 namespace mikudancestudio {
 void PicBgOverlayRefresh(MMDApp* app); // VA 0x00417130
+
+// ---------------------------------------------------------------------------
+// Live-viewer hook - NOT part of the port.  The ported layout below carves the
+// 3D view out of the main window with MMD's own hardcoded insets (sidebar,
+// 25px top, 192px bottom, 217px height reserve).  A front-end that does not
+// build MMD's panels needs to place the view itself, so it can install an
+// explicit rect here.  Disabled by default, so the ported application keeps
+// the original layout.
+// ---------------------------------------------------------------------------
+namespace {
+bool g_customViewport = false;
+RECT g_customViewportRect{};
+} // namespace
+
+void SetCustomViewport(const RECT* rect) {
+    if (rect == nullptr) {
+        g_customViewport = false;
+        return;
+    }
+    g_customViewport = true;
+    g_customViewportRect = *rect;
+}
+
+namespace {
+bool g_customPresent = false;
+RECT g_customPresentRect{};
+} // namespace
+
+void SetCustomPresentRect(const RECT* rect) {
+    g_customPresent = rect != nullptr;
+    if (rect != nullptr)
+        g_customPresentRect = *rect;
+}
+
+const RECT* CustomPresentRect() {
+    return g_customPresent ? &g_customPresentRect : nullptr;
+}
+
+namespace {
+PrePresentCallback g_prePresent = nullptr;
+} // namespace
+
+void SetPrePresentCallback(PrePresentCallback callback) {
+    g_prePresent = callback;
+}
+
+PrePresentCallback GetPrePresentCallback() {
+    return g_prePresent;
+}
+
 namespace {
 
 struct ScreenVertex {
@@ -75,22 +125,27 @@ void RefreshMainWindowViewport(MMDApp* app) {
     if (renderWidth <= 0 || renderHeight <= 0)
         return;
 
-    const int availableHeight = view.bottom - 217;
-    const int sidebar = s.SidebarWidth();
-    const int availableWidth = view.right - sidebar - 9;
-    const int fittedWidth = availableHeight * renderWidth / renderHeight;
+    if (g_customViewport) {
+        // 呼び出し側が 3D ビューの位置を決めている（MMD のパネルが無い前提）
+        view = g_customViewportRect;
+    } else {
+        const int availableHeight = view.bottom - 217;
+        const int sidebar = s.SidebarWidth();
+        const int availableWidth = view.right - sidebar - 9;
+        const int fittedWidth = availableHeight * renderWidth / renderHeight;
 
-    if (availableWidth >= fittedWidth) { // 0x42C8DD
-        view.top += 25;
-        view.bottom -= 192;
-        const int center = availableWidth / 2 + sidebar + 9;
-        view.left = center - fittedWidth / 2;
-        view.right = center + fittedWidth / 2;
-    } else { // 0x42C89C
-        const int fittedHeight = availableWidth * renderHeight / renderWidth;
-        view.left = sidebar + 9;
-        view.top = availableHeight / 2 - fittedHeight / 2 + 25;
-        view.bottom = fittedHeight / 2 + availableHeight / 2 + 25;
+        if (availableWidth >= fittedWidth) { // 0x42C8DD
+            view.top += 25;
+            view.bottom -= 192;
+            const int center = availableWidth / 2 + sidebar + 9;
+            view.left = center - fittedWidth / 2;
+            view.right = center + fittedWidth / 2;
+        } else { // 0x42C89C
+            const int fittedHeight = availableWidth * renderHeight / renderWidth;
+            view.left = sidebar + 9;
+            view.top = availableHeight / 2 - fittedHeight / 2 + 25;
+            view.bottom = fittedHeight / 2 + availableHeight / 2 + 25;
+        }
     }
 
     if (view.left < 0)
@@ -127,7 +182,11 @@ void RefreshMainWindowViewport(MMDApp* app) {
     viewport.MaxZ = 1.0f;
     device->SetViewport(&viewport); // 0x42C9E5
 
-    const float aspect = static_cast<float>(renderWidth) / static_cast<float>(renderHeight);
+    const float aspect =
+        g_customViewport
+            ? static_cast<float>(view.right - view.left) /
+                  static_cast<float>(view.bottom - view.top)
+            : static_cast<float>(renderWidth) / static_cast<float>(renderHeight);
     wrapper->aspectRatio = aspect;
     auto& api = d3dx::Get();
     d3dx::D3DXMATRIXF projection{};
