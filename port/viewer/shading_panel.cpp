@@ -1663,6 +1663,10 @@ void ShadingPanel::DrawSections(const Scene& scene, LookGroup& group, Events& ev
         if (!section.fields.empty() && section.fields[0] == kLookFakeCast && group.Casts() &&
             scene.look.FakeSource(static_cast<int>(scene.materials.size())) < 0)
             ImGui::TextWrapped("影を受け取るグループがありません。顔・目などのグループで「落とす影を受け取る強度」を上げてください。");
+        // 照明を受ける影の板は、このグループの SDF で明暗を決める。SDF が効いていないと、前を向いた板はほぼいつも光が当たる扱いになり、影が消える。
+        if (!section.fields.empty() && section.fields[0] == kLookFakeCast && group.Casts() && group.value[kLookFakeLight][0] > 0.5f &&
+            (group.text[kTextSdfTexture].empty() || group.value[kLookSdfStrength][0] <= 0.0f))
+            ImGui::TextWrapped("「照明を受ける」は、このグループの顔の SDF 影（画像と強度）で明暗を決めます。いまは SDF が効いていないので、板の面の向きだけで決まり、前を向いた板はほとんど影になりません。鼻用などの SDF の画像を入れて、強度を上げてください。");
         // ハイライト: 材質のスペキュラが全部黒なら、倍率を上げても出ない。動かしたら、自分で決める色に切り替える。
         const bool highlight = !section.fields.empty() && section.fields[0] == kLookSpecScale;
         bool noSpecular = false, noSphere = false;

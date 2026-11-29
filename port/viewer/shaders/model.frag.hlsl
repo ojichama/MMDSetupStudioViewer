@@ -380,8 +380,9 @@ float4 main(Input input) : SV_Target0 {
             float sssLitOwn = saturate((max(litRaw, litOwn) - sssFloor) / max(sssTop - sssFloor, 0.05));
             float sssDarkOwn = saturate(1.5 - 1.5 * sssLitOwn);
             sssDarkOwn *= sssDarkOwn * (3.0 - 2.0 * sssDarkOwn);
-            float sssDark = max(sssDarkOwn, min(look_selfshadow, (1.0 + look_cast_soft) * (1.0 - open)));
-            sssDark = max(sssDark, fakeAmount * saturate(2.0 - 2.0 * fakeLit));
+            // 落ち影・落とす影の縁にも付けるか（.fx と同じ。細い前髪の影では、両側の縁の線で 2 重に見えるので下げられる）。
+            float sssDark = max(sssDarkOwn, min(look_selfshadow, (1.0 + look_cast_soft) * (1.0 - open)) * look_sss_cast);
+            sssDark = max(sssDark, fakeAmount * saturate(2.0 - 2.0 * fakeLit) * look_sss_cast);
             float3 sssFade = 1.0 - saturate((float3(deepOwn, deepCast, deepFake) - solid) / (1.0 - solid));
             sssFade = lerp(sssFade * sqrt(sssFade), sssFade * sssFade * (3.0 - 2.0 * sssFade), blur / (reach + blur));
             float sssGlow = min(max(sssFade.x, smoothstep(0.0, 1.0, saturate(3.0 * sssLitOwn))), min(sssFade.y, sssFade.z));
@@ -397,7 +398,8 @@ float4 main(Input input) : SV_Target0 {
 
         float gloss = pow(max(dot(N, normalize(L + V)), 0.0), max(specular.a * shine.y, 0.01));
         gloss = lerp(gloss, smoothstep(0.45, 0.55, gloss), shine.z);
-        result += specular.rgb * (gloss * shine.x);
+        // 顔の SDF 影が明暗を決める所では、影の側のハイライトを消す（.fx と同じ）。
+        result += specular.rgb * (gloss * shine.x * lerp(1.0, lit, sdfAmount));
         {
 #define color result
 #include "gen/gloss.hlsli"

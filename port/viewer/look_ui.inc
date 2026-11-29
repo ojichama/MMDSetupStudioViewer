@@ -3,9 +3,9 @@
 const SectionInfo kSections[] = {
     {"影（基本）", true, {kLookShadePos, kLookShadeSoft, kLookShadowStrength, kLookShadowColor, kLookShadowSelf, kLookToonMix, kLookSelfShadow, kLookPlaneShadow}},
     {"影のぼかし", true, {kLookSoftMax, ~kTextSoftTexture, kLookSoftVary, kLookSoftVaryScale, kLookSoftCurve, kLookFadeStrength, kLookFadeMode, kLookFadeWidth, ~kTextPaintTexture, kLookPaintStrength, kLookCastSoft}},
-    {"顔の SDF 影", true, {~kTextSdfTexture, kLookSdfStrength, kLookSdfMode, kLookSdfValue, kLookSdfFlip, kLookSdfOffset, kLookSdfSide, kLookSdfVert, kLookSdfBlank, kLookSdfNormal, ~kTextSdfBone}},
+    {"顔の SDF 影", true, {~kTextSdfTexture, kLookSdfStrength, kLookSdfMode, kLookSdfValue, kLookSdfFlip, kLookSdfOffset, kLookSdfSide, kLookSdfVert, kLookSdfBlank, kLookSdfNormal, kLookSdfSmooth, ~kTextSdfBone}},
     {"2 影と影色の調整", false, {kLookShade2Strength, kLookShade2Pos, kLookShade2Soft, kLookShade2Color, kLookShadowHue, kLookShadowSat, kLookBounceStrength, kLookBounceColor, ~kTextRampTexture, kLookRampStrength, ~kTextHintTexture, ~kTextShadowTexture}},
-    {"影の境界の色（表面下散乱）", true, {kLookSssStrength, kLookSssColor, kLookSssWidth, kLookSssVivid, kLookSssBleed, kLookSssBreak, kLookSssBreakScale, kLookBorderStrength, kLookBorderColor, kLookBorderRange}},
+    {"影の境界の色（表面下散乱）", true, {kLookSssStrength, kLookSssColor, kLookSssWidth, kLookSssVivid, kLookSssBleed, kLookSssBreak, kLookSssBreakScale, kLookSssCast, kLookBorderStrength, kLookBorderColor, kLookBorderRange}},
     {"ノーマルマップとマスク", false, {~kTextNormalTexture, kLookNormalStrength, kLookNormalFlip, ~kTextDetailTexture, kLookDetailStrength, kLookDetailTile, kLookWeaveStrength, kLookWeaveScale, ~kTextMaskTexture, kLookAoStrength, kLookAoDark, ~kTextMask2Texture}},
     {"ハイライトとスフィア", true, {kLookSpecScale, kLookSpecPower, kLookSpecToon, kLookSpecOwn, kLookSpecColor, kLookSphereScale}},
     {"光沢（金属・環境光の反射・粗さ）", false, {kLookPbrStrength, kLookPbrMetal, ~kTextMetalTexture, kLookMetalChannel, kLookPbrRough, ~kTextRoughTexture, kLookRoughChannel, kLookRoughInvert, kLookPbrToon, kLookEnvStrength, kLookEnvSky, kLookEnvGround, kLookCoatStrength, kLookCoatRough}},
@@ -18,7 +18,7 @@ const SectionInfo kSections[] = {
     {"リムライトとフィルライト", false, {kLookRimColor, kLookRimStrength, kLookRimWidth, kLookFillStrength}},
     {"輪郭線", false, {kLookEdgeOwn, kLookEdgeWidth, kLookEdgeColor, kLookEdgeTrace}},
     {"顔と前髪（髪ごしの眉・目）", false, {kLookNormalFollow, kLookThroughShow, kLookThroughHair}},
-    {"落とす影（前髪の影など）", false, {kLookFakeCast, kLookFakeHide, kLookFakeAlpha, kLookFakeOffset, kLookFakeX, kLookFakeStrength, kLookFakeSoft, kLookFakeGap, kLookFakeFront}},
+    {"落とす影（前髪の影など）", false, {kLookFakeCast, kLookFakeHide, kLookFakeAlpha, kLookFakeLight, kLookFakeLightMode, kLookFakeLightAngle, kLookFakeLightShift, kLookFakeOffset, kLookFakeX, kLookFakeStrength, kLookFakeSoft, kLookFakeGap, kLookFakeFront}},
 };
 struct TipInfo {
     const char *key, *tip;
@@ -39,6 +39,11 @@ const TipInfo kTips[] = {
     {"fake_front", "落とす影を、顔の横を向いた面（こめかみ・耳・頬の横）で消す量。影は顔の正面から写すので、横を向いた面では形が引き伸ばされる。横から見て影が流れて見えるときに上げる。正面の影は変わらない"},
     {"plane_shadow", "影の板（髪影・目影など、影の形をした半透明の板）のグループに入れる。板の形のまま、下の絵に、このグループの「影色」を掛けて描く（濃さは「影の強度」）。灰色の膜にならず、どの向きから見ても形が変わらない。顔の影と重なった所は、二重に暗くなる"},
     {"fake_hide", "このグループの材質は描かず、形だけを、その場所のまま影にする（「影を落とす」を入れなくてよい）。顔に重ねた影の板（鼻影・髪影・目影など）に使う。画像の色は使わず、影の色と濃さは、受ける側（顔・目）のグループの「影色」と「落とす影を受け取る強度」で決まる。顔の SDF の影などと重なった所は 1 つの影になり、影の縁の色は、まとまった影の外側だけに付く"},
+    {"sss_cast", "影の縁の色を、落ち影（セルフシャドウ）と落とす影（前髪の影など）の縁にも付ける量。0 で、顔の明暗の境目（SDF の影など）だけに付ける。細い前髪の影が、両側の縁の線で 2 重に見えるときに下げる"},
+    {"fake_light_mode", "「照明を受ける」ときの決め方。「グループの明暗（SDF）」は、このグループの SDF の画像と影の範囲で決める。「光の角度（左右）」は画像を使わず、顔の中心から見てキャラの右にある所は光が左から、左にある所は光が右から回り込んだときだけ影にする（鼻の左右の影など）"},
+    {"fake_light_angle", "「光の角度（左右）」のとき、正面から何度、光が横へ回ったら影を出すか。0 で、正面を少しでも越えたら出る"},
+    {"fake_light_shift", "「照明を受ける」ときだけ効く。上げると、光が当たっていても影として残りやすく（広く）、下げると、少しの光で消える。顔の明暗の「影の範囲」は変わらない"},
+    {"fake_light", "入れると、影を落とす材質（影の板など）が、自分のグループの明暗で光の当たる所は、影にしない。明暗は「影の範囲」と、このグループに入れた顔の SDF 影の画像（鼻用の SDF など）で決まる（ならし・上下の光・ぼかしは使わない）。切ると、照明に関係なく、いつも影"},
     {"fake_alpha", "「材質を影として扱う」の形の決め方。画像のアルファがこれより薄い所は、影にしない。アルファで形を描いた板（ふちがぼけている）は 0.5 くらいにすると、見た目どおりの形になる。全体が薄い板は、小さいままにする"},
     {"fake_offset", "影を落とす物の形を、顔の下へずらす量（MMD の長さ。負で上）。大きいほど、影が離れて落ちる。照明の向きには関係しない。影を落とす側のグループで決める"},
     {"fake_x", "影を落とす物の形を、顔の横へずらす量（正面から見て右が正）。影を落とす側のグループで決める"},
@@ -54,6 +59,7 @@ const TipInfo kTips[] = {
     {"sdf_side", "正面・真後ろの光で、左右の影を入れ替えるときになじませる幅"},
     {"sdf_vert", "上の光（B）と、4 方向のときは下の光（A）も使う"},
     {"sdf_blank", "画像の真っ黒な所（顔の外など）では、ふつうの明暗を使う"},
+    {"sdf_smooth", "SDF の画像の値を、まわりの値の近い所とならす量。0 で画像をそのまま読む（境目がいちばんなめらか）。8 ビットの段が、ぼかした影に縞として見える画像のときだけ上げる。上げるほど、くっきりした境目はギザギザに、ぼかした影は形が崩れやすい"},
     {"sdf_normal", "SDF の影の所では、「平らな所ほどぼかす」が読む法線の曲がり具合を使わない。1 で完全に無視（法線を平らにした顔でも、境目の柔らかさは「境目の柔らかさ」のまま）"},
     {"paint_texture", "白い所ほど影になる白黒の画像（おへそ・鎖骨・服のしわなど）。濃淡がそのまま影のぼかしになる"},
     {"soft_texture", "白い所ほど、明暗の境目をぼかす白黒の画像。黒い所は「境目のやわらかさ」のまま"},

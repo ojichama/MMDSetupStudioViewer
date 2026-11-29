@@ -125,6 +125,56 @@ float lookSdfAngle(float3 F, float3 H) {
     float size = length(H);
     return acos(clamp(dot(H, F) / max(size, 0.0001), -1.0, 1.0)) / 3.14159265 * saturate(size * 20.0);
 }
+// 影の板の「照明を受ける」: 板が、自分のグループの明暗で影になる所なら 1、光の当たる所なら 0。
+// 明暗は法線と光の向き、SDF の画像があれば顔の SDF 影と同じ式（ならし・上下の光・平らな所のぼかしは使わない）。
+// sdfH・sdfT は、その場所と左右を返した場所の SDF の画像の値。F・U・R・C は顔の前・上・キャラの右・頭の位置。
+// a は (入れ方, 値の種類, 左右を入れ替える, 正面のなじませ)、b は (影の来る早さ, 強度, 真っ黒な所は普通の影, 影の範囲)。
+// c は (決め方, 出し始める角度)。決め方 1 は「光の角度（左右）」: 顔の中心から見てキャラの右にある所は、光が左から
+// 角度より大きく回り込んだときだけ影（左にある所は、その逆）。SDF の画像も法線も使わない。
+float lookPlateDark(float3 N, float3 L, float3 P, float hasSdf, float4 sdfH, float4 sdfT, float3 F, float3 U, float3 R, float3 C,
+                    float4 a, float4 b, float2 c) {
+    // 横から回り込んだ量は、光の向きそのままで測る（真上・真下の光は横へ回っていないので、左右とも影にしない）。
+    float3 flatLight = L - U * dot(L, U);
+    if (c.x > 0.5) {
+        float plateSide = dot(P - C, R) >= 0.0 ? 1.0 : -1.0;
+        return plateSide * dot(flatLight, R) < -sin(radians(c.y)) ? 1.0 : 0.0;
+    }
+    // グループの明暗で決めるときも、真上・真下から 10 度までの光では影にしない（左右の判定が決まらず、両側に出る）。
+    if (length(flatLight) < 0.17)
+        return 0.0;
+    float facing = dot(N, L) * 0.5 + 0.5;
+    if (hasSdf > 0.5) {
+        float k = saturate(dot(L, R) / a.w * 0.5 + 0.5);
+        if (a.z > 0.5)
+            k = 1.0 - k;
+        float fromLeft = sdfH.r;
+        float fromRight = sdfH.g;
+        float seen = max(sdfH.r, sdfH.g);
+        if (a.x > 4.5) {
+            fromLeft = (sdfH.r + sdfH.g) * 0.5;
+            fromRight = (sdfT.r + sdfT.g) * 0.5;
+            seen = max(max(sdfH.r, sdfH.g), max(sdfT.r, sdfT.g));
+        } else if (a.x > 3.5) {
+            fromLeft = sdfH.a;
+            fromRight = sdfT.a;
+            seen = max(sdfH.a, sdfT.a);
+        } else if (a.x > 2.5) {
+            float across = saturate(dot(P - C, R) * 20.0 + 0.5);
+            fromLeft = lerp(sdfH.r, sdfH.g, across);
+            fromRight = lerp(sdfH.g, sdfH.r, across);
+        } else if (a.x > 0.5 && a.x < 1.5) {
+            fromRight = sdfT.r;
+            seen = max(sdfH.r, sdfT.r);
+        }
+        float side = lerp(lookSdfValue(fromLeft, a.y), lookSdfValue(fromRight, a.y), k);
+        float plateSign = side - lookSdfAngle(F, L - U * dot(L, U)) - b.x;
+        float use = b.y;
+        if (b.z > 0.5)
+            use *= saturate(seen * 40.0);
+        facing = lerp(facing, 0.5 + plateSign, use);
+    }
+    return facing < b.w ? 1.0 : 0.0;
+}
 // 瞳の中心から見た位置（半径 1）。瞳が 2 つあるときは、近いほうの中心を使う。
 // mode: 0 1 つ、1 2 つ（u = 0.5 で左右対称）、2 2 つ（2 つ目の中心は u2, v2）。
 float2 lookEye(float2 uv, float u, float v, float radius, float mode, float u2, float v2) {

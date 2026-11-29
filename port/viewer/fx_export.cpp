@@ -665,17 +665,56 @@ Values FakeFrame(const Look& look, const MemberMap& members) {
 }
 
 // 落とす影の形を描く .fx。影を落とす側だけを、そのグループのずらす量で、顔の正面から見た絵に描く。ほかは描かない。
+// 照明を受ける影の板の、ピクセルシェーダー（とその SDF の画像）。fx_shader.py の _fake_light と同じ。
+std::string FakeLight(const LookGroup& group, const std::string& name) {
+    const bool sdf = !group.text[kTextSdfTexture].empty() && group.value[kLookSdfStrength][0] > 0.0f;
+    std::string bone;
+    for (char c : group.text[kTextSdfBone].empty() ? std::string(kSdfBone) : group.text[kTextSdfBone])
+        if (c != kBackslash)
+            bone.push_back(c);
+    Values values{{"G", name},
+                  {"sdf_bone", InString(bone)},
+                  {"HAS_SDF", sdf ? "1.0" : "0.0"},
+                  {"SDF_TEXTURE", sdf ? Fill(kTexture, Values{{"G", name}, {"KIND", "Plate"}, {"FILE", Resource(group.text[kTextSdfTexture])},
+                                                              {"MIPS", ""}, {"MIP", "NONE"}, {"ADDRESS", "WRAP"}})
+                                      : std::string()},
+                  {"SDF_HERE", sdf ? "tex2D(" + name + "_PlateSampler, IN.Tex)" : std::string("float4(0.0, 0.0, 0.0, 0.0)")},
+                  {"SDF_THERE", sdf ? "tex2D(" + name + "_PlateSampler, float2(1.0 - IN.Tex.x, IN.Tex.y))"
+                                    : std::string("float4(0.0, 0.0, 0.0, 0.0)")}};
+    const std::pair<const char*, int> numbers[] = {{"sdf_mode", kLookSdfMode},     {"sdf_value", kLookSdfValue},
+                                                   {"sdf_side", kLookSdfSide},     {"sdf_offset", kLookSdfOffset},
+                                                   {"sdf_strength", kLookSdfStrength}};
+    for (const auto& number : numbers)
+        values.push_back({number.first, Number(group.value[number.second][0])});
+    // 照明の影の出やすさは、ここにだけ効く（fx_shader.py と同じ）。
+    values.push_back({"shade_pos", Number(group.value[kLookShadePos][0] + group.value[kLookFakeLightShift][0])});
+    values.push_back({"fake_light_mode", Number(group.value[kLookFakeLightMode][0])});
+    values.push_back({"fake_light_angle", Number(group.value[kLookFakeLightAngle][0])});
+    values.push_back({"sdf_flip", Number(group.value[kLookSdfFlip][0] > 0.5f ? 1.0f : 0.0f)});
+    values.push_back({"sdf_blank", Number(group.value[kLookSdfBlank][0] > 0.5f ? 1.0f : 0.0f)});
+    return Fill(kFakeLight, values);
+}
+
 std::string BuildFakeFx(const Look& look, const MemberMap& members) {
     std::vector<std::string> out{kHeader, Fill(kFakeMask, FakeFrame(look, members))};
     std::vector<int> order;
     for (const auto& member : members)
         order.push_back(member.first);
     order.push_back(0); // 既定のグループは「残り全部」として最後に
+    for (int index : order)
+        if (look.groups[index].Casts() && look.groups[index].value[kLookFakeLight][0] > 0.5f) {
+            out.insert(out.begin() + 1, kFxLibrary); // 照明を受ける影の板が、明暗の式を使う
+            break;
+        }
     for (int index : order) {
         const LookGroup& group = look.groups[index];
         const bool cast = group.Casts(), hidden = group.Hidden();
         const std::string number = "G" + std::to_string(index);
-        const Values values{{"fake_offset", Number(group.value[kLookFakeOffset][0])},
+        const bool lighted = cast && group.value[kLookFakeLight][0] > 0.5f;
+        if (lighted)
+            out.push_back(FakeLight(group, number));
+        const Values values{{"fake_ps", lighted ? number + "_FakeLightPS" : std::string("FakePS")},
+                            {"fake_offset", Number(group.value[kLookFakeOffset][0])},
                             {"fake_x", Number(group.value[kLookFakeX][0])},
                             {"fake_near", Number(hidden ? kFakeNear : 0.0f)},
                             {"fake_limit", Number(hidden ? kFakeLimitHidden : kFakeLimit)},

@@ -12,6 +12,8 @@ struct Output {
     float4 position : SV_Position;
     float2 depth : TEXCOORD0;
     float2 uv : TEXCOORD1;
+    float3 normal : TEXCOORD2; // 照明を受ける影の板だけが使う（世界の向き・位置）
+    float3 at : TEXCOORD3;
 };
 
 Output main(float3 position : TEXCOORD0, float3 normal : TEXCOORD1, float2 uv : TEXCOORD2, float4 uv1 : TEXCOORD3) {
@@ -19,6 +21,8 @@ Output main(float3 position : TEXCOORD0, float3 normal : TEXCOORD1, float2 uv : 
     output.position = mul(toScreen, float4(position, 1.0));
     output.depth = output.position.zw;
     output.uv = uv;
+    output.normal = normal;
+    output.at = position;
     float part = shiftWorld.w < 0.0 ? (dot(normal, shiftWorld.xyz) > 0.0 ? 1.0 : 0.0) : shiftWorld.w;
     output.position.xy += shiftClip.xy * part;
     return output;

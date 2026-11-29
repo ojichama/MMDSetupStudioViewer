@@ -451,7 +451,8 @@ const ShaderSource kEdgeFragment{MDS_DXIL(edge_frag_dxil), mdsviewer::EdgeFragme
 const ShaderSource kCastVertex{MDS_DXIL(cast_vert_dxil), mdsviewer::CastVertexMsl(), 0, 1};
 const ShaderSource kFakeVertex{MDS_DXIL(fake_vert_dxil), mdsviewer::FakeVertexMsl(), 0, 1};
 // 落とす影の形: 主テクスチャのアルファで抜く。
-const ShaderSource kFakeFragment{MDS_DXIL(fake_frag_dxil), mdsviewer::FakeFragmentMsl(), 1, 1};
+// 照明を受ける影の板は、グループの SDF の画像も読む。
+const ShaderSource kFakeFragment{MDS_DXIL(fake_frag_dxil), mdsviewer::FakeFragmentMsl(), 2, 1};
 const ShaderSource kCastFragment{MDS_DXIL(cast_frag_dxil), mdsviewer::CastFragmentMsl(), 0, 0};
 const ShaderSource kShadowFragment{MDS_DXIL(shadow_frag_dxil), mdsviewer::ShadowFragmentMsl(), 0, 0};
 // ray モード。
@@ -1365,7 +1366,7 @@ void DrawThroughMask(Renderer& r, SDL_GPUCommandBuffer* cmd, const mdssim::MeshV
 // 絵は、カメラからではなく、顔の正面から平行に見たもの（頭のボーンのまわり ±kFakeRange）。カメラを回しても、
 // 影を落とす物も影の場所も変わらない。.fx の fake_mask.fx と同じ作り。head は基準の頭の向き、rows は受ける側へ渡す値。
 void DrawFakeCast(Renderer& r, SDL_GPUCommandBuffer* cmd, const mdssim::MeshView& mesh, const mdsviewer::Look& look,
-                    const float head[4][4], float rows[4][4]) {
+                    const float head[4][4], float rows[4][4], const LookImages& images, Vec3 lightDirection) {
     SDL_GPUColorTargetInfo color{};
     color.texture = r.fakeMap;
     color.clear_color = {1.0f, 1.0f, 1.0f, 1.0f}; // いちばん奥
@@ -1449,13 +1450,52 @@ void DrawFakeCast(Renderer& r, SDL_GPUCommandBuffer* cmd, const mdssim::MeshView
                 pushed = index;
             }
             // 画像のアルファで形を抜く（.fx の FakePS と同じ。見せない材質は、薄い板でも形が出るように 0.01 から）。
-            const float cut[4] = {material.diffuse[3], material.texturePath.empty() ? 0.0f : 1.0f,
-                                  group.Hidden() ? mdsviewer::kFakeLimitHidden : mdsviewer::kFakeLimit,
-                                  group.Hidden() ? group.value[mdsviewer::kLookFakeAlpha][0] : 0.0f};
-            SDL_PushGPUFragmentUniformData(cmd, 0, cut, sizeof cut);
+            // 照明を受ける影の板は、グループの明暗で光の当たる所も抜く（.fx の Gn_FakeLightPS と同じ）。
+            struct {
+                float cut[4], light[4], sdfA[4], sdfB[4], front[4], up[4], right[4], center[4], plate[4];
+            } u{};
+            u.plate[0] = group.value[mdsviewer::kLookFakeLightMode][0];
+            u.plate[1] = group.value[mdsviewer::kLookFakeLightAngle][0];
+            u.cut[0] = material.diffuse[3];
+            u.cut[1] = material.texturePath.empty() ? 0.0f : 1.0f;
+            u.cut[2] = group.Hidden() ? mdsviewer::kFakeLimitHidden : mdsviewer::kFakeLimit;
+            u.cut[3] = group.Hidden() ? group.value[mdsviewer::kLookFakeAlpha][0] : 0.0f;
+            const Vec3 toLight = Normalize({-lightDirection.x, -lightDirection.y, -lightDirection.z});
+            u.light[0] = toLight.x;
+            u.light[1] = toLight.y;
+            u.light[2] = toLight.z;
+            u.light[3] = group.value[mdsviewer::kLookFakeLight][0] > 0.5f ? 1.0f : 0.0f;
+            const float sdfA[4] = {group.value[mdsviewer::kLookSdfMode][0], group.value[mdsviewer::kLookSdfValue][0],
+                                   group.value[mdsviewer::kLookSdfFlip][0] > 0.5f ? 1.0f : 0.0f, group.value[mdsviewer::kLookSdfSide][0]};
+            const float sdfB[4] = {group.value[mdsviewer::kLookSdfOffset][0], group.value[mdsviewer::kLookSdfStrength][0],
+                                   group.value[mdsviewer::kLookSdfBlank][0] > 0.5f ? 1.0f : 0.0f,
+                                   group.value[mdsviewer::kLookShadePos][0] + group.value[mdsviewer::kLookFakeLightShift][0]};
+            std::memcpy(u.sdfA, sdfA, sizeof sdfA);
+            std::memcpy(u.sdfB, sdfB, sizeof sdfB);
+            SDL_GPUTexture* sdf = r.white;
+            if (static_cast<std::size_t>(index) < images.size()) {
+                const LookResources& own = images[static_cast<std::size_t>(index)];
+                int sdfAt = 0;
+                for (int t = 0; t < mdsviewer::kTextSdfTexture; ++t)
+                    if (mdsviewer::LookTextAt(t).image)
+                        ++sdfAt;
+                if (own.textures[static_cast<std::size_t>(sdfAt)] != nullptr)
+                    sdf = own.textures[static_cast<std::size_t>(sdfAt)];
+                for (int c = 0; c < 3; ++c) {
+                    u.front[c] = own.head[0][c];
+                    u.up[c] = own.head[1][c];
+                    u.right[c] = own.head[2][c];
+                    u.center[c] = own.head[3][c];
+                }
+            }
+            u.front[3] = !group.text[mdsviewer::kTextSdfTexture].empty() && group.value[mdsviewer::kLookSdfStrength][0] > 0.0f &&
+                                 sdf != r.white
+                             ? 1.0f
+                             : 0.0f;
+            SDL_PushGPUFragmentUniformData(cmd, 0, &u, sizeof u);
             SDL_GPUTexture* base = i < r.materialTextures.size() ? r.materialTextures[i].base : nullptr;
-            const SDL_GPUTextureSamplerBinding image{base != nullptr ? base : r.white, r.sampler};
-            SDL_BindGPUFragmentSamplers(pass, 0, &image, 1);
+            const SDL_GPUTextureSamplerBinding bound[2] = {{base != nullptr ? base : r.white, r.sampler}, {sdf, r.altBase[0]}};
+            SDL_BindGPUFragmentSamplers(pass, 0, bound, 2);
             SDL_DrawGPUIndexedPrimitives(pass, material.indexCount, 1, start, 0, 0);
         }
     }
@@ -2154,7 +2194,7 @@ void DrawModel(Renderer& r, SDL_GPUCommandBuffer* cmd, const mdssim::MeshView& m
     const int fakeFrame = fakeSource >= 0 ? look.FakeFrame(static_cast<int>(mesh.materials.size())) : -1;
     float fakeRows[4][4] = {};
     if (fakeFrame >= 0)
-        DrawFakeCast(r, cmd, mesh, look, images[static_cast<std::size_t>(fakeFrame)].head, fakeRows);
+        DrawFakeCast(r, cmd, mesh, look, images[static_cast<std::size_t>(fakeFrame)].head, fakeRows, images, lightDirection);
     else
         fakeSource = -1;
     bool altDrop = false, altCrevice = false;

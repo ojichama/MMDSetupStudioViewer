@@ -332,6 +332,8 @@ check("瞳の奥行きは顔の向きを使う", "G0_eyeFront" in two and 'item 
 # ---- 顔の SDF 影 ----
 sdf = one(sdf_texture="../tex/sdf.png")
 check("SDF の画像を読む", "tex2D(G0_sdf_textureSampler" in sdf and "../tex/sdf.png" in sdf)
+check("真上・真下に近い光では SDF を薄めて、ふつうの明暗に戻す", "sdfUse *= saturate((length(L - sdfU * lightUp) - 0.1) * 6.6667);" in sdf)
+check("顔の SDF 影の所では、影の側のハイライトを消す", "shine * G0_SpecScale * lerp(1.0, lit, sdfAmount)" in sdf)
 check("頭のボーンの名前は、空なら「頭」", 'string item = "頭"' in sdf)
 check("頭のボーンの名前を変えられる", 'string item = "首先"' in one(sdf_texture="a.png", sdf_bone="首先"))
 check("R と G に分けた 1 枚は、足して 2 で割る", "(sdfHere.r + sdfHere.g) * 0.5" in sdf and "G0_sdf_mode = 5.0" in one(sdf_texture="a.png", sdf_mode=5))
@@ -344,6 +346,12 @@ sdf_vary = one(sdf_texture="a.png", soft_vary=0.5)
 check("SDF の影は、ぼかしのむらを入れたあとの境目の柔らかさでならす", "float sdfBlur = softAt * 0.5;" in sdf_vary
       and sdf_vary.index("float patch1") < sdf_vary.index("float sdfBlur"))
 check("法線を無視する量の値が入る", "G0_sdf_normal = 1.0" in sdf_bend)
+check("SDF をならすのは「SDF をならす」を上げたときだけ（既定は画像をそのまま読む）", "if (G0_sdf_smooth > 0.0) {" in sdf_vary
+      and "* G0_sdf_smooth;" in sdf_vary and fx_shader.default_group("x")["sdf_smooth"] == 0.0)
+compiles("SDF をならすを入れても通る", one(sdf_texture="a.png", sdf_smooth=1.0, soft_vary=0.5, sss_strength=0.5))
+edge_cast = one(sss_strength=0.5, sss_cast=0.0, fake_strength=1.0)
+check("影の縁の色を落ち影・落とす影に付ける量（0 なら顔の明暗の境目だけ）", "(1.0 - open)) * 0.000);" in edge_cast
+      and "saturate(2.0 - 2.0 * fakeLit) * 0.000);" in edge_cast and fx_shader.default_group("x")["sss_cast"] == 1.0)
 check("SDF が無ければ、平らな所ほどぼかすはそのまま（sdfAmount は 0）", "sdfAmount = G0_sdf_strength;" not in one(soft_curve=0.6, sdf_normal=1.0))
 compiles("SDF と平らな所ほどぼかすを一緒に使っても通る", sdf_bend)
 for mode in range(6):
@@ -439,6 +447,26 @@ check("見せない材質の形は、画像のアルファが「形にするア�
       "FakePS(0.010, 0.500)" in shape_fx and "FakePS(0.300, 0.000)" in shape_fx and "clip(texColor.a - shape);" in shape_fx)
 check("形にするアルファの既定は 0.01（前と同じ形）", fx_shader.default_group("x")["fake_alpha"] == 0.01)
 compiles("形にするアルファを変えた fake_mask.fx が通る", shape_fx)
+light_look = fx_shader.parse_look("[group]\nname=rest\nfake_strength=1\n[group]\nname=nose\nfake_hide=1\nfake_light=1\nfake_offset=0\n"
+                                  "sdf_texture=../t/n.png\nsdf_mode=5\nsdf_flip=1\n[group]\nname=plate\nfake_hide=1\nfake_light=1\n"
+                                  "[group]\nname=dark\nfake_hide=1\n[materials]\n1=1\n2=2\n3=3\n")
+light_fx = fx_shader.build_files(light_look, "model")["fx/fake_mask.fx"]
+check("照明を受ける影の板は、自分のグループの明暗で光の当たる所を影の形から抜く",
+      "PixelShader = compile ps_3_0 G1_FakeLightPS(0.010, 0.010);" in light_fx and "PixelShader = compile ps_3_0 G2_FakeLightPS(0.010, 0.010);" in light_fx
+      and "PixelShader = compile ps_3_0 FakePS(0.010, 0.010);" in light_fx and "lookPlateDark(" in light_fx)
+check("照明を受ける影の板は、グループの SDF の画像・頭のボーン・値を使う（SDF が無ければ法線だけ）",
+      'texture G1_PlateTexture < string ResourceName = "../t/n.png"; >;' in light_fx and "float4(5.000, 0.000, 1.000, 0.060)" in light_fx
+      and 'float4x4 G2_PlateHead : CONTROLOBJECT < string name = "(self)"; string item = "頭"; >;' in light_fx
+      and "G2_PlateTexture" not in light_fx and "lookPlateDark(normalize(IN.Normal), normalize(-LightDirection), IN.At, 0.0," in light_fx)
+check("照明を受けないなら、明暗の式は入らない", "lookPlateDark" not in shape_fx and "G1_FakeLightPS" not in shape_fx)
+compiles("照明を受ける影の板の fake_mask.fx が通る", light_fx)
+shift_fx = fx_shader.build_files(fx_shader.parse_look("[group]\nname=rest\nfake_strength=1\n[group]\nname=nose\nfake_hide=1\nfake_light=1\n"
+                                                      "fake_light_shift=0.2\n[materials]\n1=1\n"), "model")["fx/fake_mask.fx"]
+check("照明の影の出やすさは、照明を受ける影の板の影の範囲にだけ足す", "float4(0.000, 1.000, 0.000, 0.700)" in shift_fx)
+angle_fx = fx_shader.build_files(fx_shader.parse_look("[group]\nname=rest\nfake_strength=1\n[group]\nname=nose\nfake_hide=1\nfake_light=1\n"
+                                                      "fake_light_mode=1\nfake_light_angle=25\n[materials]\n1=1\n"), "model")["fx/fake_mask.fx"]
+check("照明の決め方「光の角度（左右）」と角度が、影の板の式に渡る", "float2(1.000, 25.000)" in angle_fx and "float2(0.000, 10.000)" in light_fx)
+compiles("光の角度で決める影の板の fake_mask.fx が通る", angle_fx)
 hidden_fx = only_files["fx/plane.fx"]
 check("見せない材質は、輪郭線・地面の影・セルフシャドウも出さない",
       'technique G0_NoEdge < string MMDPass = "edge"; > { }' in hidden_fx and 'technique G0_NoShadow < string MMDPass = "shadow"; > { }' in hidden_fx
@@ -494,7 +522,7 @@ check("足りているときは、外さない", "外したもの" not in metal_
 own_fx = one(spec_own=True, spec_color=(1.0, 0.5, 0.25), spec_scale=2.0)
 check("自前の色のハイライト: 決めた色と、決まった鋭さを使う",
       "float3 specColor = G0_SpecOwn * LightSpecular;" in own_fx and "G0_SpecOwn = float3(1.000, 0.500, 0.250);" in own_fx
-      and "float specPower = 20.0;" in own_fx and "color += specColor * (shine * G0_SpecScale);" in own_fx)
+      and "float specPower = 20.0;" in own_fx and "color += specColor * (shine * G0_SpecScale * lerp(1.0, lit, sdfAmount));" in own_fx)
 check("切ってあれば、材質のスペキュラを使う", "float3 specColor = SpecularColor;" in plain and "float specPower = SpecularPower;" in plain
       and fx_shader.default_group("x")["spec_own"] is False)
 compiles("自前の色のハイライトの fx が通る", own_fx)

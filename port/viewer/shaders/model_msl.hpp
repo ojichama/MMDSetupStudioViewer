@@ -395,8 +395,9 @@ fragment float4 main0(Input input, constant Material& m [[buffer(0)]],
             float sssLitOwn = saturate((max(litRaw, litOwn) - sssFloor) / max(sssTop - sssFloor, 0.05));
             float sssDarkOwn = saturate(1.5 - 1.5 * sssLitOwn);
             sssDarkOwn *= sssDarkOwn * (3.0 - 2.0 * sssDarkOwn);
-            float sssDark = max(sssDarkOwn, min(look_selfshadow, (1.0 + look_cast_soft) * (1.0 - open)));
-            sssDark = max(sssDark, fakeAmount * saturate(2.0 - 2.0 * fakeLit));
+            // 落ち影・落とす影の縁にも付けるか（.fx と同じ。細い前髪の影では、両側の縁の線で 2 重に見えるので下げられる）。
+            float sssDark = max(sssDarkOwn, min(look_selfshadow, (1.0 + look_cast_soft) * (1.0 - open)) * look_sss_cast);
+            sssDark = max(sssDark, fakeAmount * saturate(2.0 - 2.0 * fakeLit) * look_sss_cast);
             float3 sssFade = 1.0 - saturate((float3(deepOwn, deepCast, deepFake) - solid) / (1.0 - solid));
             sssFade = mix(sssFade * sqrt(sssFade), sssFade * sssFade * (3.0 - 2.0 * sssFade), blur / (reach + blur));
             float sssGlow = min(max(sssFade.x, smoothstep(0.0, 1.0, saturate(3.0 * sssLitOwn))), min(sssFade.y, sssFade.z));
@@ -410,7 +411,7 @@ fragment float4 main0(Input input, constant Material& m [[buffer(0)]],
         color += albedo.rgb * (m.extra.y * toward * toward * (1.0 - lit));
         float gloss = pow(max(dot(N, normalize(L + V)), 0.0), max(m.specular.a * m.shine.y, 0.01));
         gloss = mix(gloss, smoothstep(0.45, 0.55, gloss), m.shine.z);
-        color += m.specular.rgb * (gloss * m.shine.x);
+        color += m.specular.rgb * (gloss * m.shine.x * mix(1.0, lit, sdfAmount));
 )msl") +
         kMslLookGloss +
         std::string(R"msl(        float edge = smoothstep(1.0 - m.extra.x, 1.0, 1.0 - toward);
