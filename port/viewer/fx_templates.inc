@@ -2,7 +2,7 @@
 
 const char kHeader[] =
     R"FX(// ------------------------------------------------------------
-//  MMD Physics Batch Editor が書き出したエフェクト（MME 用）
+//  MMD Setup Studio が書き出したエフェクト（MME 用）
 //  ビューア（MMD Setup Studio Viewer）の「シェーダー」カードで調整した値から作っている。
 //  値を変えるときは、ビューアで調整して書き出し直すか、下の G0_〜 の数値を直す。
 // ------------------------------------------------------------
@@ -217,6 +217,7 @@ const char kGroupPs[] =
 
 @M_ALBEDO@    // 明暗: 光の向きと法線から 0（影）〜1（光）。
     float facing = dot(N, L) * 0.5 + 0.5;
+    float sdfAmount = 0.0; // SDF が明暗を決めている割合（顔の SDF 影が書く）
 @M_FACING@    float softAt = @G@_ShadeSoft; // 境目のやわらかさ
     float edgeAt = 0.0;
     float edgeCut = 1.0; // 影の縁の色を残す割合（「縁の途切れ」が書き換える）
@@ -685,11 +686,14 @@ FAKE_OUTPUT FakeVS(float4 Pos : POSITION, float3 Normal : NORMAL, float2 Tex : T
 }
 
 // 抜きのある所（アルファが limit より小さい所）は、影を落とさない。見せない材質（影の板）は薄いので、limit を小さくする。
-float4 FakePS(FAKE_OUTPUT IN, uniform float limit) : COLOR0 {
+// 見せない材質は、画像のアルファが shape より薄い所も落とさない（アルファで形を描いた板の、ぼけたふちを切る）。
+float4 FakePS(FAKE_OUTPUT IN, uniform float limit, uniform float shape) : COLOR0 {
     float alpha = MaterialDiffuse.a;
     float4 texColor = tex2D(ObjTexSampler, IN.Tex);
-    if (use_texture)
+    if (use_texture) {
         alpha *= texColor.a;
+        clip(texColor.a - shape);
+    }
     clip(alpha - limit);
     return float4(IN.Depth, 0.0, 0.0, 1.0);
 }
@@ -699,17 +703,17 @@ const char kFakePass[] =
     R"FX(    pass DrawFakeStretch {
         AlphaBlendEnable = FALSE; AlphaTestEnable = FALSE; CullMode = NONE;
         VertexShader = compile vs_3_0 FakeVS(-1.0, float2(@fake_x@, @fake_offset@), @fake_near@);
-        PixelShader = compile ps_3_0 FakePS(@fake_limit@);
+        PixelShader = compile ps_3_0 FakePS(@fake_limit@, @fake_shape@);
     }
     pass DrawFakeFull {
         AlphaBlendEnable = FALSE; AlphaTestEnable = FALSE; CullMode = NONE;
         VertexShader = compile vs_3_0 FakeVS(1.0, float2(@fake_x@, @fake_offset@), @fake_near@);
-        PixelShader = compile ps_3_0 FakePS(@fake_limit@);
+        PixelShader = compile ps_3_0 FakePS(@fake_limit@, @fake_shape@);
     }
     pass DrawFakeHalf {
         AlphaBlendEnable = FALSE; AlphaTestEnable = FALSE; CullMode = NONE;
         VertexShader = compile vs_3_0 FakeVS(0.5, float2(@fake_x@, @fake_offset@), @fake_near@);
-        PixelShader = compile ps_3_0 FakePS(@fake_limit@);
+        PixelShader = compile ps_3_0 FakePS(@fake_limit@, @fake_shape@);
     }
 )FX";
 
@@ -935,7 +939,45 @@ static float3 @G@_eyeFront = dot(@G@_eyeHead[2].xyz, @G@_eyeHead[2].xyz) > 0.1 ?
     R"FX(    albedo.rgb *= lerp(float3(1.0, 1.0, 1.0), float3(0.86, 0.83, 0.82), @G@_wet_strength * maskA.r);
 )FX",
     R"FX()FX"},
-    {"顔の SDF 影", "FACING", "sdf_texture:set sdf_strength:>0",
+    {"顔の SDF 影の割合", "FACING", "sdf_texture:set sdf_strength:>0",
+    R"FX(    // SDF が明暗を決める割合だけを先に出す（平らな所ほどぼかすが使う。SDF の影そのものは、境目の柔らかさが決まったあとで出す）。
+    float4 sdfSeenH = @T_sdf_texture@ uv);
+    float4 sdfSeenT = @T_sdf_texture@ float2(1.0 - uv.x, uv.y));
+    float sdfSeen0 = max(sdfSeenH.r, sdfSeenH.g);
+    if (@G@_sdf_mode > 4.5)
+        sdfSeen0 = max(max(sdfSeenH.r, sdfSeenH.g), max(sdfSeenT.r, sdfSeenT.g));
+    else if (@G@_sdf_mode > 3.5)
+        sdfSeen0 = max(sdfSeenH.a, sdfSeenT.a);
+    else if (@G@_sdf_mode > 0.5 && @G@_sdf_mode < 1.5)
+        sdfSeen0 = max(sdfSeenH.r, sdfSeenT.r);
+    sdfAmount = @G@_sdf_strength;
+    if (@G@_sdf_blank > 0.5)
+        sdfAmount *= saturate(sdfSeen0 * 40.0);
+)FX",
+    R"FX()FX"},
+    {"平らな所ほどぼかす", "SOFT", "soft_curve:>0",
+    R"FX(    float bend = length(fwidth(N)) / max(length(fwidth(P)), 0.00001);
+    // SDF が明暗を決める所では、法線の曲がり具合を「法線を無視する量」だけ使わない
+    //（法線を平らにした顔では、顔じゅうが「平ら」になって、SDF の影がぼけて薄れる）。
+    float bendUse = 1.0 - sdfAmount * @G@_sdf_normal;
+    softAt = lerp(softAt, @G@_soft_max, saturate(1.1 - bend * 0.3) * @G@_soft_curve * bendUse);
+)FX",
+    R"FX()FX"},
+    {"縁の途切れ", "SOFT", "sss_break:>0",
+    R"FX(    float cut1 = lookNoise2(uv * @G@_sss_break_scale + float2(3.1, 7.7)) * 0.65 + lookNoise2(uv * @G@_sss_break_scale * 2.7 + float2(5.3, 2.9)) * 0.35;
+    edgeCut = lerp(1.0, smoothstep(0.0, 1.0, saturate((cut1 - @G@_sss_break * 0.58) * 4.0 + 0.5)), saturate(@G@_sss_break * 4.0));
+)FX",
+    R"FX()FX"},
+    {"ぼかしのむら", "SOFT", "soft_vary:>0",
+    R"FX(    float patch1 = lookNoise2(uv * @G@_soft_vary_scale) * 0.7 + lookNoise2(uv * @G@_soft_vary_scale * 2.3 + float2(5.2, 1.3)) * 0.3;
+    softAt = lerp(softAt, @G@_soft_max, saturate((patch1 - 0.36) * 3.6) * @G@_soft_vary);
+)FX",
+    R"FX()FX"},
+    {"ぼかしの画像", "SOFT", "soft_texture:set",
+    R"FX(    softAt = lerp(softAt, @G@_soft_max, (@T_soft_texture@ uv).r));
+)FX",
+    R"FX()FX"},
+    {"顔の SDF 影", "SOFT", "sdf_texture:set sdf_strength:>0",
     R"FX(    float3 sdfF = @G@_sdfFront;
     float3 sdfU = @G@_sdfUp;
     float3 sdfR = @G@_sdfRight;
@@ -944,33 +986,44 @@ static float3 @G@_eyeFront = dot(@G@_eyeHead[2].xyz, @G@_eyeHead[2].xyz) > 0.1 ?
     float sdfSeen = max(sdfHere.r, sdfHere.g);
     // 画像の値の段（1/255 刻み）が、ぼかした影では縞に見える。まわりの 40 か所の、値の近い所をならす。
     // 影の境目をぼかすほど、広く、値の離れた所までならすので、影の形（鼻・まぶた・顔の中央の線）も一緒にぼける。
-    float sdfBlur = @G@_ShadeSoft * 0.5;
+    // 境目の柔らかさは、ぼかしのむら・ぼかしの画像・平らな所ほどぼかすを入れたあとの、この場所の値（softAt）を使う
+    //（グループの値だけを見ると、むらでぼかした所の SDF がならされず、値の細かい凸凹が筋になって見える）。
+    float sdfBlur = softAt * 0.5;
     float sdfReach = min(0.03 + 0.35 * sdfBlur, 0.1);
     float sdfRange = 1.0 / (0.012 + 0.3 * sdfBlur + 40.0 * sdfBlur * sdfBlur);
     float4 sdfSumH = sdfHere * 0.001, sdfSumT = sdfThere * 0.001;
     float4 sdfAllH = float4(0.001, 0.001, 0.001, 0.001), sdfAllT = sdfAllH;
+    // この場所（H）と、左右を返した場所（T）は、別々の回し方でならす（一緒に回すと、ほかの質感と重ねたときに
+    // ps_3_0 の一時レジスタが足りなくなる）。真っ黒な所（顔の外）は混ぜない。
     for (int sdfI = 0; sdfI < 40; sdfI++) {
         float sdfPart = (float(sdfI) + 0.5) / 40.0;
         float sdfTurn = float(sdfI) * 2.39996;
-        float2 sdfOff = float2(cos(sdfTurn), sin(sdfTurn)) * (sqrt(sdfPart) * sdfReach);
-        float4 sdfA = @TG_sdf_texture@ uv + sdfOff, LOOK_GRAD(sdfReach * 0.095));
-        float4 sdfB = @TG_sdf_texture@ float2(1.0 - uv.x, uv.y) + sdfOff, LOOK_GRAD(sdfReach * 0.095));
-        float4 sdfDa = (sdfA - sdfHere) * sdfRange, sdfDb = (sdfB - sdfThere) * sdfRange;
-        float4 sdfWa = saturate(1.0 - sdfDa * sdfDa * 0.25), sdfWb = saturate(1.0 - sdfDb * sdfDb * 0.25);
-        // 真っ黒な所（顔の外）は混ぜない。
-        float sdfNear = exp(-2.0 * sdfPart);
+        float4 sdfA = @TG_sdf_texture@ uv + float2(cos(sdfTurn), sin(sdfTurn)) * (sqrt(sdfPart) * sdfReach), LOOK_GRAD(sdfReach * 0.095));
+        float4 sdfDa = (sdfA - sdfHere) * sdfRange;
+        float4 sdfWa = saturate(1.0 - sdfDa * sdfDa * 0.25);
         float sdfMa = saturate((@G@_sdf_mode > 3.5 && @G@_sdf_mode < 4.5 ? sdfA.a : max(max(sdfA.r, sdfA.g), sdfA.b)) * 40.0);
-        float sdfMb = saturate((@G@_sdf_mode > 3.5 && @G@_sdf_mode < 4.5 ? sdfB.a : max(max(sdfB.r, sdfB.g), sdfB.b)) * 40.0);
-        sdfWa *= sdfWa * (sdfNear * sdfMa);
-        sdfWb *= sdfWb * (sdfNear * sdfMb);
+        sdfWa *= sdfWa * (exp(-2.0 * sdfPart) * sdfMa);
         sdfSumH += sdfA * sdfWa;
         sdfAllH += sdfWa;
+    }
+    for (int sdfJ = 0; sdfJ < 40; sdfJ++) {
+        float sdfPart = (float(sdfJ) + 0.5) / 40.0;
+        float sdfTurn = float(sdfJ) * 2.39996;
+        float4 sdfB = @TG_sdf_texture@ float2(1.0 - uv.x, uv.y) + float2(cos(sdfTurn), sin(sdfTurn)) * (sqrt(sdfPart) * sdfReach), LOOK_GRAD(sdfReach * 0.095));
+        float4 sdfDb = (sdfB - sdfThere) * sdfRange;
+        float4 sdfWb = saturate(1.0 - sdfDb * sdfDb * 0.25);
+        float sdfMb = saturate((@G@_sdf_mode > 3.5 && @G@_sdf_mode < 4.5 ? sdfB.a : max(max(sdfB.r, sdfB.g), sdfB.b)) * 40.0);
+        sdfWb *= sdfWb * (exp(-2.0 * sdfPart) * sdfMb);
         sdfSumT += sdfB * sdfWb;
         sdfAllT += sdfWb;
     }
     float4 sdfRawH = sdfHere, sdfRawT = sdfThere;
-    sdfHere = sdfSumH / sdfAllH;
-    sdfThere = sdfSumT / sdfAllT;
+    // ならして動かすのは、くっきりした影では段 1.5 つ分まで。値の急に変わる所（頬の三角・顔の中央の線）では、
+    // 混ぜる点の組が画素ごとに入れ替わって値が揺れ、境目がギザギザになる。ぼかすほど、今までどおり大きく動かす。
+    float sdfLimit = 0.006 + 400.0 * sdfBlur * sdfBlur * sdfBlur;
+    float4 sdfLimit4 = float4(sdfLimit, sdfLimit, sdfLimit, sdfLimit);
+    sdfHere = sdfRawH + clamp(sdfSumH / sdfAllH - sdfRawH, -sdfLimit4, sdfLimit4);
+    sdfThere = sdfRawT + clamp(sdfSumT / sdfAllT - sdfRawT, -sdfLimit4, sdfLimit4);
     float lightUp = dot(L, sdfU);
     float lightRight = dot(L, sdfR);
     float sdfK = saturate(lightRight / @G@_sdf_side * 0.5 + 0.5);
@@ -982,7 +1035,8 @@ static float3 @G@_eyeFront = dot(@G@_eyeHead[2].xyz, @G@_eyeHead[2].xyz) > 0.1 ?
         // 値を 2 つに分けて入れた 1 枚（R が明るい半分、G が暗い半分。細かい段が出にくい）。
         sdfFromLeft = (sdfHere.r + sdfHere.g) * 0.5;
         sdfFromRight = (sdfThere.r + sdfThere.g) * 0.5;
-        sdfSeen = max(max(sdfRawH.r, sdfRawH.g), max(sdfRawT.r, sdfRawT.g));
+)FX"
+    R"FX(        sdfSeen = max(max(sdfRawH.r, sdfRawH.g), max(sdfRawT.r, sdfRawT.g));
     } else if (@G@_sdf_mode > 3.5) {
         sdfFromLeft = sdfHere.a;
         sdfFromRight = sdfThere.a;
@@ -1002,8 +1056,7 @@ static float3 @G@_eyeFront = dot(@G@_eyeHead[2].xyz, @G@_eyeHead[2].xyz) > 0.1 ?
         float sdfKv = lerp(1.0, saturate(lightUp / @G@_sdf_side * 0.5 + 0.5), sdfFour);
         float sdfTall = lerp(lookSdfValue(sdfHere.a, @G@_sdf_value), lookSdfValue(sdfHere.b, @G@_sdf_value), sdfKv)
             - lookSdfAngle(sdfF, L - sdfR * lightRight) - @G@_sdf_offset;
-)FX"
-    R"FX(        float sdfKeep = lerp(saturate(lightUp), 1.0, sdfFour) * saturate(1.0 - abs(lightRight));
+        float sdfKeep = lerp(saturate(lightUp), 1.0, sdfFour) * saturate(1.0 - abs(lightRight));
         sdfSign = lerp(sdfSign, min(sdfSign, sdfTall), sdfKeep * @G@_sdf_vert);
     }
     float sdfUse = @G@_sdf_strength;
@@ -1019,28 +1072,9 @@ static float3 @G@_sdfUp = @G@_sdfFound ? normalize(@G@_sdfHead[1].xyz) : float3(
 static float3 @G@_sdfRight = @G@_sdfFound ? -normalize(@G@_sdfHead[0].xyz) : float3(-1.0, 0.0, 0.0);
 static float3 @G@_sdfCenter = @G@_sdfHead[3].xyz;
 )FX"},
-    {"凹みの影", "FACING", "mask_texture:set ao_strength:>0",
+    {"凹みの影", "SOFT", "mask_texture:set ao_strength:>0",
     R"FX(    facing -= (1.0 - maskA.b) * 0.6 * @G@_ao_strength;
     albedo.rgb *= lerp(1.0, 0.5 + 0.5 * maskA.b, @G@_ao_strength * @G@_ao_dark);
-)FX",
-    R"FX()FX"},
-    {"平らな所ほどぼかす", "SOFT", "soft_curve:>0",
-    R"FX(    float bend = length(fwidth(N)) / max(length(fwidth(P)), 0.00001);
-    softAt = lerp(softAt, @G@_soft_max, saturate(1.1 - bend * 0.3) * @G@_soft_curve);
-)FX",
-    R"FX()FX"},
-    {"縁の途切れ", "SOFT", "sss_break:>0",
-    R"FX(    float cut1 = lookNoise2(uv * @G@_sss_break_scale + float2(3.1, 7.7)) * 0.65 + lookNoise2(uv * @G@_sss_break_scale * 2.7 + float2(5.3, 2.9)) * 0.35;
-    edgeCut = lerp(1.0, smoothstep(0.0, 1.0, saturate((cut1 - @G@_sss_break * 0.58) * 4.0 + 0.5)), saturate(@G@_sss_break * 4.0));
-)FX",
-    R"FX()FX"},
-    {"ぼかしのむら", "SOFT", "soft_vary:>0",
-    R"FX(    float patch1 = lookNoise2(uv * @G@_soft_vary_scale) * 0.7 + lookNoise2(uv * @G@_soft_vary_scale * 2.3 + float2(5.2, 1.3)) * 0.3;
-    softAt = lerp(softAt, @G@_soft_max, saturate((patch1 - 0.36) * 3.6) * @G@_soft_vary);
-)FX",
-    R"FX()FX"},
-    {"ぼかしの画像", "SOFT", "soft_texture:set",
-    R"FX(    softAt = lerp(softAt, @G@_soft_max, (@T_soft_texture@ uv).r));
 )FX",
     R"FX()FX"},
     {"片ぼかし", "LITMASK", "fade_strength:>0",
@@ -1093,6 +1127,15 @@ float @G@_ShadowSoft(float4 z) {
     R"FX()FX"},
     {"影の色相と彩度", "DARK", "shadow_hue:hue",
     R"FX(    dark = lookHue(dark, @G@_shadow_hue, @G@_shadow_sat);
+)FX",
+    R"FX()FX"},
+    {"影へ広がる境界の色", "DARK", "border_strength:>0",
+    R"FX(    // 境目のぼかしを、影の側へだけ「広がる幅」だけ広げる（光の側の端はそのまま）。
+    // 広げた所では、影の色を光の色へ「広がる色」の分だけ寄せる。影の外側ほど遅れて暗くなる。
+    // 落ち影の中では広げない（明暗に落ち影を掛けてから測る）。影そのものの境目は変えない。
+    float borderMin = @G@_ShadePos - softAt * 0.5 - @G@_border_range;
+    float borderW = saturate((facing * open - borderMin) / (softAt + @G@_border_range + 0.001));
+    dark = lerp(dark, albedo.rgb, borderW * @G@_border_color * @G@_border_strength);
 )FX",
     R"FX()FX"},
     {"ランプ画像", "LIT", "ramp_texture:set ramp_strength:>0",

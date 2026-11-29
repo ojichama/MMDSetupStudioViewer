@@ -127,8 +127,9 @@ bool Track(const char* id, int track, std::vector<HintStop>& stops, const HintRa
 }
 } // namespace
 
-bool HintEditor(HintRamp& ramp, HintEditState& state, float width, float labelWidth, bool grey) {
+bool HintEditor(HintRamp& ramp, HintEditState& state, float width, float labelWidth, HintKind kind) {
     bool changed = false;
+    const bool grey = kind == HintKind::Grey, lights = kind == HintKind::Alt;
     const auto label = [&](const char* text, const char* tip) {
         const float start = ImGui::GetCursorPosX();
         ImGui::AlignTextToFramePadding();
@@ -141,8 +142,8 @@ bool HintEditor(HintRamp& ramp, HintEditState& state, float width, float labelWi
     };
     ImGui::SetNextItemWidth(width);
     if (ImGui::BeginCombo("##hintPreset", "ひな形を入れる...", ImGuiComboFlags_HeightLarge)) {
-        for (const mdsviewer::HintPreset& preset : mdsviewer::HintPresets())
-            if ((!grey || preset.ramp.light.empty()) && ImGui::Selectable(preset.name)) {
+        for (const mdsviewer::HintPreset& preset : kind == HintKind::Ramp ? mdsviewer::RampPresets() : mdsviewer::HintPresets())
+            if ((lights || preset.ramp.light.empty()) && ImGui::Selectable(preset.name)) {
                 ramp = preset.ramp;
                 state = HintEditState();
                 changed = true;
@@ -152,11 +153,11 @@ bool HintEditor(HintRamp& ramp, HintEditState& state, float width, float labelWi
     const std::vector<std::uint8_t> row = mdsviewer::RenderHint(ramp, 192, 1);
     ImGui::TextDisabled("明暗（左が影、右が光）");
     changed |= Track("##hintShade", 0, ramp.shade, ramp, state, row, width);
-    if (!grey) {
+    if (lights) {
         ImGui::TextDisabled(ramp.light.empty() ? "ハイライト（押すと、点を足す）" : "ハイライト（白いほど光る）");
         changed |= Track("##hintLight", 1, ramp.light, ramp, state, row, width);
     }
-    if (grey)
+    if (!lights)
         state.track = 0;
     std::vector<HintStop>& stops = state.track == 0 ? ramp.shade : ramp.light;
     if (state.index >= 0 && state.index < static_cast<int>(stops.size())) {
@@ -175,7 +176,8 @@ bool HintEditor(HintRamp& ramp, HintEditState& state, float width, float labelWi
             changed |= ValueMenu("##hintLightValue", &stop.value[0], 1, 0.0f, 1.0f);
         } else {
             float bright = std::max(stop.value[0], std::max(stop.value[1], stop.value[2]));
-            label("明るさ", "0 で影の色、1 で材質の色。色は、比を保ったまま明るさが変わる");
+            label("明るさ", kind == HintKind::Ramp ? "材質の色に掛ける明るさ。0 で黒、1 で材質の色のまま。色は、比を保ったまま明るさが変わる"
+                                                   : "0 で影の色、1 で材質の色。色は、比を保ったまま明るさが変わる");
             bool moved = SliderFloat("##hintBright", &bright, 0.0f, 1.0f, "%.2f");
             moved |= ValueMenu("##hintBright", &bright, 1, 0.0f, 1.0f);
             if (moved) {
@@ -185,7 +187,8 @@ bool HintEditor(HintRamp& ramp, HintEditState& state, float width, float labelWi
                 changed = true;
             }
             if (!grey) {
-                label("色", "赤・緑・青で、影から光への変わり方をずらせる（影の縁に赤みを残すなど）");
+                label("色", kind == HintKind::Ramp ? "材質の色に掛ける色（影の側を赤紫・青紫に寄せるなど）"
+                                                   : "赤・緑・青で、影から光への変わり方をずらせる（影の縁に赤みを残すなど）");
                 changed |= ImGui::ColorEdit3("##hintColor", stop.value, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel | ImGuiColorEditFlags_NoOptions);
                 changed |= ValueMenu("##hintColor", stop.value, 3, 0.0f, 1.0f, nullptr, false);
             }

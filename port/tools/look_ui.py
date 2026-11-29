@@ -16,10 +16,11 @@ LABELS = {
     "normal_follow": "法線を光へ寄せる（顔の陰影を平らに）", "through_show": "髪ごしに見せる（眉・目）", "through_hair": "髪として透かす",
     "fake_cast": "影を落とす（髪など）", "fake_strength": "落とす影を受け取る強度（顔・目・眉など）", "fake_offset": "影のずらし（下）",
     "fake_x": "影のずらし（横）", "fake_soft": "影のぼかし", "fake_gap": "手前とみなす距離",
-    "fake_hide": "見せない（影の形だけに使う）", "fake_front": "横を向いた面で消す",
+    "fake_hide": "材質を影として扱う（見せない）", "fake_alpha": "形にするアルファ", "fake_front": "横を向いた面で消す",
     "plane_shadow": "影の板として重ねる（乗算）",
     "shade2_strength": "2 影の強度", "shade2_pos": "2 影の範囲", "shade2_soft": "2 影のぼかし",
     "shade2_color": "2 影の色", "shadow_hue": "影色の色相", "shadow_sat": "影色の彩度",
+    "border_strength": "影へ広がる境界の色", "border_color": "広がる色", "border_range": "広がる幅",
     "bounce_strength": "影への照り返し", "bounce_color": "照り返しの色", "ramp_strength": "ランプの強度",
     "soft_max": "ぼかしの最大", "soft_vary": "ぼかしのむら", "soft_vary_scale": "むらの細かさ",
     "soft_curve": "平らな所ほどぼかす", "fade_strength": "片ぼかし", "fade_mode": "片ぼかしの向き|影の奥へ消える|光の側へ消える",
@@ -66,7 +67,7 @@ LABELS = {
     "sdf_mode": "画像の入れ方|R 左の光・G 右の光|1 枚（左右は反転）|4 方向（R左 G右 B上 A下）|左右で UV が共通|アルファ 1 枚（左右は反転）|R と G に分けた 1 枚（左右は反転）",
     "sdf_value": "値の決まり|角度（黒がいつも影）|余弦（黒がいつも影）|余弦（白がいつも影）",
     "sdf_flip": "左右を入れ替える", "sdf_offset": "影の来る早さ", "sdf_side": "正面のなじませ",
-    "sdf_vert": "上下の光も使う", "sdf_blank": "真っ黒な所は普通の影にする",
+    "sdf_vert": "上下の光も使う", "sdf_blank": "真っ黒な所は普通の影にする", "sdf_normal": "法線を無視する量",
 }
 
 # 名前に触れたときの説明（無い項目は出さない）。
@@ -82,10 +83,11 @@ TIPS = {
     "rough_invert": "画像が、滑らかさ（スムースネス。白でつるつる）を描いたものなら入れる。滑らかさのマスクは、こちら",
     "fake_cast": "落とす影の、影を落とす側。髪のほか、帽子・服・顔など、どの材質のグループでも入れられる",
     "fake_strength": "落とす影を受ける濃さ。顔・目・眉・まつげ・首など、影を落としたい材質のグループで上げる。影の色は、このグループの影の色になる。0 で切",
-    "fake_gap": "これより手前にある物だけを影にする（MMD の長さ）。同じ材質が落とす側と受ける側の両方のとき、自分自身の影で汚れたら上げる",
+    "fake_gap": "これより手前にある物だけを影にする（MMD の長さ）。同じ材質が落とす側と受ける側の両方のとき、自分自身の影で汚れたら上げる。「材質を影として扱う」の板は 0.1 手前にあるものとして比べるので、顔の面の下へ沈めて隠してある板（左右の切り替え用など）まで影になるときは、0.09 くらいに上げる",
     "fake_front": "落とす影を、顔の横を向いた面（こめかみ・耳・頬の横）で消す量。影は顔の正面から写すので、横を向いた面では形が引き伸ばされる。横から見て影が流れて見えるときに上げる。正面の影は変わらない",
     "plane_shadow": "影の板（髪影・目影など、影の形をした半透明の板）のグループに入れる。板の形のまま、下の絵に、このグループの「影色」を掛けて描く（濃さは「影の強度」）。灰色の膜にならず、どの向きから見ても形が変わらない。顔の影と重なった所は、二重に暗くなる",
-    "fake_hide": "このグループの材質は描かず、形だけを落とす影にする（「影を落とす」を入れなくてよい）。影の板（髪影・目影など）に使う。影の色と濃さは、受ける側（顔・目）のグループの「影色」と「落とす影を受け取る強度」で決まる",
+    "fake_hide": "このグループの材質は描かず、形だけを、その場所のまま影にする（「影を落とす」を入れなくてよい）。顔に重ねた影の板（鼻影・髪影・目影など）に使う。画像の色は使わず、影の色と濃さは、受ける側（顔・目）のグループの「影色」と「落とす影を受け取る強度」で決まる。顔の SDF の影などと重なった所は 1 つの影になり、影の縁の色は、まとまった影の外側だけに付く",
+    "fake_alpha": "「材質を影として扱う」の形の決め方。画像のアルファがこれより薄い所は、影にしない。アルファで形を描いた板（ふちがぼけている）は 0.5 くらいにすると、見た目どおりの形になる。全体が薄い板は、小さいままにする",
     "fake_offset": "影を落とす物の形を、顔の下へずらす量（MMD の長さ。負で上）。大きいほど、影が離れて落ちる。照明の向きには関係しない。影を落とす側のグループで決める",
     "fake_x": "影を落とす物の形を、顔の横へずらす量（正面から見て右が正）。影を落とす側のグループで決める",
     "sss_strength": "明暗の境目に重ねる色の強さ。面の向きの影・セルフシャドウ・落とす影のどのふちにも付く",
@@ -100,6 +102,7 @@ TIPS = {
     "sdf_side": "正面・真後ろの光で、左右の影を入れ替えるときになじませる幅",
     "sdf_vert": "上の光（B）と、4 方向のときは下の光（A）も使う",
     "sdf_blank": "画像の真っ黒な所（顔の外など）では、ふつうの明暗を使う",
+    "sdf_normal": "SDF の影の所では、「平らな所ほどぼかす」が読む法線の曲がり具合を使わない。1 で完全に無視（法線を平らにした顔でも、境目の柔らかさは「境目の柔らかさ」のまま）",
     "paint_texture": "白い所ほど影になる白黒の画像（おへそ・鎖骨・服のしわなど）。濃淡がそのまま影のぼかしになる",
     "soft_texture": "白い所ほど、明暗の境目をぼかす白黒の画像。黒い所は「境目のやわらかさ」のまま",
     "soft_max": "ぼかした所（画像の白・むら・平らな所）の、境目のやわらかさ",
@@ -108,6 +111,9 @@ TIPS = {
     "soft_vary": "境目に、くっきりした所とぼけた所を混ぜる。画像が無くても使える",
     "soft_curve": "曲がりのきつい所（しわ・角）はくっきり、平らな所はぼかす",
     "fade_strength": "影の片側だけを、なだらかに消す",
+    "border_strength": "境目のぼかしを影の側へだけ広げて、そこへ「広がる色」を混ぜる。影の外側ほど遅れて暗くなる。影そのものの境目は動かない",
+    "border_color": "広げた所で、影の色を光の色へ寄せる量（色ごと）。赤を強くすると、境目の影側が赤みを帯びる",
+    "border_range": "影の側へ広げる幅（明暗の 0〜1 の中での幅）。顔の SDF 影では SDF の値の幅",
     "ao_dark": "凹みの影（マスク 1 の B）で、色そのものも暗くする割合。0 にすると、影になりやすくするだけで色は変えない（描き陰から作った「影になりやすさ」を、光で動く影として使うとき）",
     "mask_texture": "R: つや　G: 金属　B: 凹みの影（黒いほど影）　A: 厚み（透け）。無ければ全部 1",
     "mask2_texture": "R: MatCap 1　G: MatCap 2　B: 赤み　A: ラメ・薄膜・宝石。無ければ全部 1",
@@ -136,10 +142,11 @@ SECTIONS = (
     ("*影（基本）", "shade_pos shade_soft shadow_strength shadow_color shadow_self toon_mix selfshadow plane_shadow"),
     ("*影のぼかし", "soft_max soft_texture soft_vary soft_vary_scale soft_curve fade_strength fade_mode fade_width "
                     "paint_texture paint_strength cast_soft"),
-    ("*顔の SDF 影", "sdf_texture sdf_strength sdf_mode sdf_value sdf_flip sdf_offset sdf_side sdf_vert sdf_blank sdf_bone"),
+    ("*顔の SDF 影", "sdf_texture sdf_strength sdf_mode sdf_value sdf_flip sdf_offset sdf_side sdf_vert sdf_blank sdf_normal sdf_bone"),
     ("2 影と影色の調整", "shade2_strength shade2_pos shade2_soft shade2_color shadow_hue shadow_sat bounce_strength "
                  "bounce_color ramp_texture ramp_strength hint_texture shadow_texture"),
-    ("*影の境界の色（表面下散乱）", "sss_strength sss_color sss_width sss_vivid sss_bleed sss_break sss_break_scale"),
+    ("*影の境界の色（表面下散乱）", "sss_strength sss_color sss_width sss_vivid sss_bleed sss_break sss_break_scale "
+                         "border_strength border_color border_range"),
     ("ノーマルマップとマスク", "normal_texture normal_strength normal_flip detail_texture detail_strength detail_tile "
                   "weave_strength weave_scale mask_texture ao_strength ao_dark mask2_texture"),
     ("*ハイライトとスフィア", "spec_scale spec_power spec_toon spec_own spec_color sphere_scale"),
@@ -158,7 +165,7 @@ SECTIONS = (
     ("リムライトとフィルライト", "rim_color rim_strength rim_width fill_strength"),
     ("輪郭線", "edge_own edge_width edge_color edge_trace"),
     ("顔と前髪（髪ごしの眉・目）", "normal_follow through_show through_hair"),
-    ("落とす影（前髪の影など）", "fake_cast fake_hide fake_offset fake_x fake_strength fake_soft fake_gap fake_front"),
+    ("落とす影（前髪の影など）", "fake_cast fake_hide fake_alpha fake_offset fake_x fake_strength fake_soft fake_gap fake_front"),
 )
 
 # 画面に出さない項目（設定ファイルでは読み書きし、絵と書き出しにも効く）。天使の輪の欄は外した。

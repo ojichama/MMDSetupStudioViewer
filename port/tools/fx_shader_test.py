@@ -337,11 +337,33 @@ check("頭のボーンの名前を変えられる", 'string item = "首先"' in 
 check("R と G に分けた 1 枚は、足して 2 で割る", "(sdfHere.r + sdfHere.g) * 0.5" in sdf and "G0_sdf_mode = 5.0" in one(sdf_texture="a.png", sdf_mode=5))
 check("SDF の画像が無ければ何も入らない", "sdfHead" not in one(sdf_strength=1.0))
 check("強さ 0 なら何も入らない", "sdfHead" not in one(sdf_texture="a.png", sdf_strength=0.0))
+sdf_bend = one(sdf_texture="a.png", soft_curve=0.6, sdf_normal=1.0)
+check("SDF の割合を、平らな所ほどぼかすに渡す", "sdfAmount = G0_sdf_strength;" in sdf_bend and "1.0 - sdfAmount * G0_sdf_normal" in sdf_bend)
+check("SDF の割合は、平らな所ほどぼかすより前に出す", sdf_bend.index("sdfAmount = G0_sdf_strength;") < sdf_bend.index("float bendUse"))
+sdf_vary = one(sdf_texture="a.png", soft_vary=0.5)
+check("SDF の影は、ぼかしのむらを入れたあとの境目の柔らかさでならす", "float sdfBlur = softAt * 0.5;" in sdf_vary
+      and sdf_vary.index("float patch1") < sdf_vary.index("float sdfBlur"))
+check("法線を無視する量の値が入る", "G0_sdf_normal = 1.0" in sdf_bend)
+check("SDF が無ければ、平らな所ほどぼかすはそのまま（sdfAmount は 0）", "sdfAmount = G0_sdf_strength;" not in one(soft_curve=0.6, sdf_normal=1.0))
+compiles("SDF と平らな所ほどぼかすを一緒に使っても通る", sdf_bend)
 for mode in range(6):
     for value in range(3):
         compiles("SDF の入れ方 %d・値 %d が通る" % (mode, value), one(
             sdf_texture="a.png", sdf_mode=mode, sdf_value=value, sdf_flip=True, sdf_vert=0.5, sdf_blank=True,
             sss_strength=0.5, shade2_strength=0.5, soft_vary=0.5, hint_texture="h.png" if value == 2 else ""))
+
+# ---- 影へ広がる境界の色 ----
+border = one(border_strength=1.0, border_range=0.2, sdf_texture="a.png")
+check("影へ広がる境界の色は、境目のぼかしを影の側へだけ広げる",
+      "float borderMin = G0_ShadePos - softAt * 0.5 - G0_border_range;" in border
+      and "(softAt + G0_border_range + 0.001)" in border)
+check("影へ広がる境界の色は、落ち影の中では広げない", "facing * open - borderMin" in border)
+check("影へ広がる境界の色は、影の色を光の色へ寄せる（明暗の境目は変えない）",
+      "dark = lerp(dark, albedo.rgb, borderW * G0_border_color * G0_border_strength);" in border
+      and border.index("float borderW") < border.index("float3 color = lerp(dark, albedo.rgb, lit);"))
+check("強さ 0 なら影へ広がる境界の色は入らない", "borderW" not in one(border_range=0.2))
+compiles("影へ広がる境界の色と SDF を一緒に使っても通る", border)
+compiles("影へ広がる境界の色とヒント画像を一緒に使っても通る", one(border_strength=0.5, hint_texture="h.png", sss_strength=0.5))
 
 # ---- 見せない（落とす影の形だけに使う）: 影の板 ------------------------------------
 hide_look = fx_shader.parse_look("[group]\nname=rest\nfake_strength=1\nfake_gap=0\n[group]\nname=plane\nfake_cast=1\nfake_hide=1\n"
@@ -408,8 +430,15 @@ check("「見せない」だけで、影を落とす側になる", "technique G1
 check("見せない材質の形は、少し手前に置く（顔のすぐ前の板でも影になる）。ほかは、そのまま",
       "FakeVS(1.0, float2(0.000, 0.000), 0.100)" in mask_fx and "FakeVS(1.0, float2(0.000, 0.600), 0.000)" in mask_fx
       and "Out.Depth = 0.5 - (dot(at, FakeFront) + near) / (2.0 * FAKE_RANGE);" in mask_fx)
-check("見せない材質は、薄い板（アルファ 0.3 未満）でも影になる", "FakePS(0.010)" in mask_fx and "FakePS(0.300)" in mask_fx
+check("見せない材質は、薄い板（アルファ 0.3 未満）でも影になる", "FakePS(0.010, 0.010)" in mask_fx and "FakePS(0.300, 0.000)" in mask_fx
       and "clip(alpha - limit);" in mask_fx)
+shape_look = fx_shader.parse_look("[group]\nname=rest\nfake_strength=1\n[group]\nname=plane\nfake_hide=1\nfake_alpha=0.5\nfake_offset=0\n"
+                                  "[group]\nname=hair\nfake_cast=1\nfake_alpha=0.5\n[materials]\n1=1\n2=2\n")
+shape_fx = fx_shader.build_files(shape_look, "model")["fx/fake_mask.fx"]
+check("見せない材質の形は、画像のアルファが「形にするアルファ」より薄い所を切る（見せる材質には効かない）",
+      "FakePS(0.010, 0.500)" in shape_fx and "FakePS(0.300, 0.000)" in shape_fx and "clip(texColor.a - shape);" in shape_fx)
+check("形にするアルファの既定は 0.01（前と同じ形）", fx_shader.default_group("x")["fake_alpha"] == 0.01)
+compiles("形にするアルファを変えた fake_mask.fx が通る", shape_fx)
 hidden_fx = only_files["fx/plane.fx"]
 check("見せない材質は、輪郭線・地面の影・セルフシャドウも出さない",
       'technique G0_NoEdge < string MMDPass = "edge"; > { }' in hidden_fx and 'technique G0_NoShadow < string MMDPass = "shadow"; > { }' in hidden_fx

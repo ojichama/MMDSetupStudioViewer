@@ -304,6 +304,7 @@ fragment float4 main0(Input input, constant Material& m [[buffer(0)]],
 )msl") +
         kMslLookAlbedo +
         std::string(R"msl(        float facing = dot(N, L) * 0.5 + 0.5;
+        float sdfAmount = 0.0;
 )msl") +
         kMslLookFacing +
         std::string(R"msl(        float softAt = m.shade.y;

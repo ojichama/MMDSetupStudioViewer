@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -222,38 +223,47 @@ std::string PackValues(const std::string& text) {
     }
     if (hits.empty())
         return text;
-    // まとめる数の上限（ps_3_0 の定数の枠 224 を使い切らないように。超える分の数値は、定数のまま書く）。
-    constexpr int kPackLimit = 32;
-    int room = kPackLimit;
+    // まとめる数の上限。グループ（＝ピクセルシェーダー 1 本）ごとに数える（ps_3_0 の定数の枠 224 は、シェーダー 1 本ごと）。
+    // 超える分の数値は、定数のまま書く。fx_shader.py の PACK_LIMIT・pack_values と同じ。
+    constexpr int kPackLimit = 26;
+    const auto owner = [](const PackLine& line) { return line.name.substr(0, line.name.find('_')); }; // "G3" など
+    std::vector<std::string> owners;
     for (const auto& hit : hits)
-        room -= hit.second.color ? 1 : 0;
-    room = std::max(room, 0) * 4;
+        if (std::find(owners.begin(), owners.end(), owner(hit.second)) == owners.end())
+            owners.push_back(owner(hit.second));
+    std::vector<std::string> packs;
+    std::map<std::string, std::string> place;
+    for (const std::string& group : owners) {
+        int room = kPackLimit;
+        for (const auto& hit : hits)
+            if (hit.second.color && owner(hit.second) == group)
+                --room;
+        room = std::max(room, 0) * 4;
+        std::vector<const PackLine*> scalars;
+        for (const auto& hit : hits)
+            if (!hit.second.color && owner(hit.second) == group && room-- > 0)
+                scalars.push_back(&hit.second);
+        for (std::size_t at = 0; at < scalars.size(); at += 4) {
+            const std::string pack = "LookPack" + std::to_string(packs.size());
+            std::string values, names;
+            for (std::size_t k = 0; k < 4; ++k) {
+                const bool has = at + k < scalars.size();
+                values += std::string(k == 0 ? "" : ", ") + (has ? scalars[at + k]->value : std::string("0.000"));
+                if (has) {
+                    names += (k == 0 ? "" : ", ") + scalars[at + k]->name;
+                    place[scalars[at + k]->name] = pack + "." + "xyzw"[k];
+                }
+            }
+            packs.push_back("float4 " + pack + " = float4(" + values + "); // " + names);
+        }
+    }
     std::vector<std::pair<std::size_t, PackLine>> kept;
     for (const auto& hit : hits)
-        if (hit.second.color || room-- > 0)
+        if (hit.second.color || place.count(hit.second.name) != 0)
             kept.push_back(hit);
     hits.swap(kept);
     if (hits.empty())
         return text;
-    std::vector<const PackLine*> scalars;
-    for (const auto& hit : hits)
-        if (!hit.second.color)
-            scalars.push_back(&hit.second);
-    std::vector<std::string> packs;
-    std::map<std::string, std::string> place;
-    for (std::size_t at = 0; at < scalars.size(); at += 4) {
-        const std::string pack = "LookPack" + std::to_string(packs.size());
-        std::string values, names;
-        for (std::size_t k = 0; k < 4; ++k) {
-            const bool has = at + k < scalars.size();
-            values += std::string(k == 0 ? "" : ", ") + (has ? scalars[at + k]->value : std::string("0.000"));
-            if (has) {
-                names += (k == 0 ? "" : ", ") + scalars[at + k]->name;
-                place[scalars[at + k]->name] = pack + "." + "xyzw"[k];
-            }
-        }
-        packs.push_back("float4 " + pack + " = float4(" + values + "); // " + names);
-    }
     for (const auto& hit : hits)
         if (hit.second.color) {
             const std::string pack = "LookPack" + std::to_string(packs.size());
@@ -668,7 +678,8 @@ std::string BuildFakeFx(const Look& look, const MemberMap& members) {
         const Values values{{"fake_offset", Number(group.value[kLookFakeOffset][0])},
                             {"fake_x", Number(group.value[kLookFakeX][0])},
                             {"fake_near", Number(hidden ? kFakeNear : 0.0f)},
-                            {"fake_limit", Number(hidden ? 0.01f : 0.3f)}};
+                            {"fake_limit", Number(hidden ? kFakeLimitHidden : kFakeLimit)},
+                            {"fake_shape", Number(hidden ? group.value[kLookFakeAlpha][0] : 0.0f)}};
         for (const MmdPass& pass : kPasses) {
             const std::string head =
                 std::string(" < string MMDPass = \"") + pass.name + "\";" + Subset(members, index) + " >";

@@ -453,7 +453,7 @@ if(EXISTS "${MDS_SDL3_DIR}/cmake/SDL3Config.cmake" AND EXISTS "${MDS_IMGUI_DIR}/
             file(MAKE_DIRECTORY ${MDS_SHADER_OUT})
             file(GLOB MDS_SHADER_PARTS ${CMAKE_CURRENT_SOURCE_DIR}/viewer/shaders/gen/*.hlsli)
             # 「名前.段」の組。地面の影は頂点側を輪郭線と共用するのでピクセル側だけ。
-            foreach(unit model.vert model.frag edge.vert edge.frag shadow.frag cast.vert cast.frag fake.vert ray.frag sky.vert sky.frag
+            foreach(unit model.vert model.frag edge.vert edge.frag shadow.frag cast.vert cast.frag fake.vert fake.frag ray.frag sky.vert sky.frag
                          alt.frag alt_edge.vert alt_drop.frag alt_depth.frag alt_ao.frag alt_cast.vert alt_cast.frag wire.frag weight.vert weight.frag)
                 string(REPLACE "." ";" parts ${unit})
                 list(GET parts 0 shader)

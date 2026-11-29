@@ -168,6 +168,41 @@ const std::vector<HintPreset>& HintPresets() {
     return presets;
 }
 
+namespace {
+HintStop Tint(float at, float r, float g, float b, int join = kHintLinear) { return {at, {r, g, b}, join}; }
+} // namespace
+
+HintRamp DefaultRamp() {
+    HintRamp ramp;
+    ramp.shade = {Tint(0.42f, 0.72f, 0.62f, 0.68f, kHintSmooth), Tint(0.58f, 1.0f, 1.0f, 1.0f)};
+    return ramp;
+}
+
+const std::vector<HintPreset>& RampPresets() {
+    static const std::vector<HintPreset> presets = [] {
+        std::vector<HintPreset> list;
+        list.push_back({"2 段（やわらかい）", DefaultRamp()});
+        HintRamp ramp;
+        ramp.shade = {Tint(0.0f, 0.72f, 0.62f, 0.68f, kHintStep), Tint(0.5f, 1.0f, 1.0f, 1.0f)};
+        list.push_back({"2 段（くっきり）", ramp});
+        ramp.shade = {Tint(0.0f, 0.6f, 0.55f, 0.65f, kHintSmooth), Tint(1.0f, 1.0f, 1.0f, 1.0f)};
+        list.push_back({"なめらか", ramp});
+        ramp.shade = {Tint(0.0f, 0.58f, 0.52f, 0.62f, kHintStep), Tint(0.3f, 0.8f, 0.72f, 0.76f, kHintStep), Tint(0.6f, 1.0f, 1.0f, 1.0f)};
+        list.push_back({"3 段（くっきり）", ramp});
+        ramp.shade = {Tint(0.2f, 0.58f, 0.52f, 0.62f, kHintSmooth), Tint(0.32f, 0.8f, 0.72f, 0.76f), Tint(0.52f, 0.8f, 0.72f, 0.76f, kHintSmooth),
+                      Tint(0.64f, 1.0f, 1.0f, 1.0f)};
+        list.push_back({"3 段（やわらかい）", ramp});
+        // 肌: 影の縁に赤みが残る（赤が先に明るくなる）。
+        ramp.shade = {Tint(0.35f, 0.72f, 0.58f, 0.6f, kHintSmooth), Tint(0.5f, 1.0f, 0.72f, 0.62f, kHintSmooth), Tint(0.65f, 1.0f, 1.0f, 1.0f)};
+        list.push_back({"肌（影の縁が赤い）", ramp});
+        // 寒色の影: 影の側を青紫に寄せる。
+        ramp.shade = {Tint(0.4f, 0.62f, 0.62f, 0.82f, kHintSmooth), Tint(0.6f, 1.0f, 1.0f, 1.0f)};
+        list.push_back({"青紫の影", ramp});
+        return list;
+    }();
+    return presets;
+}
+
 std::array<float, 4> EvalHint(const HintRamp& ramp, float at) {
     float shade[3], light[3];
     Eval(ramp.shade, at, shade);

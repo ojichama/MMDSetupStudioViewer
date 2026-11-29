@@ -93,6 +93,8 @@ std::string HeadBone(const LookGroup& group);
 constexpr float kFakeRange = 3.0f;
 // 見せない材質（影の板）の形を、手前に置く長さ。顔のすぐ前の板が、受ける側の「手前とみなす距離」で消えないように。
 constexpr float kFakeNear = 0.1f;
+// 落とす影の形を描くとき、アルファがこれより薄い所は描かない（.fx の fake_limit と同じ。見せない材質は 0.01）。
+constexpr float kFakeLimit = 0.3f, kFakeLimitHidden = 0.01f;
 constexpr int kFakeSize = 4096;
 
 ThroughRole RoleOfGroup(const LookGroup& group); // 両方入れたグループは髪として扱う

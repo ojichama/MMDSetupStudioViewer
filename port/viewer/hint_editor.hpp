@@ -10,7 +10,14 @@ struct HintEditState {
     bool dragging = false;
 };
 
-// 変えたら true。grey なら、明暗は白黒だけ・ハイライトなし（調整した見た目の、影のなりやすさマップ）。
-bool HintEditor(mdsviewer::HintRamp& ramp, HintEditState& state, float width, float labelWidth, bool grey);
+// 作る画像の種類。
+enum class HintKind {
+    Alt,  // AlternativeFull のシェーディングヒント（色＋ハイライト）
+    Grey, // 調整した見た目の、影のなりやすさマップ（白黒だけ・ハイライトなし）
+    Ramp, // 調整した見た目の、ランプ画像（色をそのまま掛ける・ハイライトなし）
+};
+
+// 変えたら true。
+bool HintEditor(mdsviewer::HintRamp& ramp, HintEditState& state, float width, float labelWidth, HintKind kind);
 
 } // namespace mdsui

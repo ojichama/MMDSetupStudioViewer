@@ -34,6 +34,10 @@ struct HintPreset {
     HintRamp ramp;
 };
 const std::vector<HintPreset>& HintPresets();
+// ランプ画像（調整した見た目の「ランプ画像」。色をそのまま材質の色に掛ける）のはじめの形と、ひな形。
+// ヒント画像と違い、値 0 は真っ黒になるので、影の側も明るめの色にしてある。ハイライトは無い。
+HintRamp DefaultRamp();
+const std::vector<HintPreset>& RampPresets();
 
 // その場所の値（ぼかしは入らない）。rgb と、アルファ（1 - ハイライトの強さ）。
 std::array<float, 4> EvalHint(const HintRamp& ramp, float at);

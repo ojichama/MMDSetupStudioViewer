@@ -280,6 +280,7 @@ float4 main(Input input) : SV_Target0 {
 
 #include "gen/albedo.hlsli"
         float facing = dot(N, L) * 0.5 + 0.5;
+        float sdfAmount = 0.0; // SDF が明暗を決めている割合（顔の SDF 影が書く）
 #include "gen/facing.hlsli"
         float softAt = shade.y; // 境目のやわらかさ
         float edgeAt = 0.0;

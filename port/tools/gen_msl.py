@@ -34,7 +34,7 @@ TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "tools"))
 UNITS = (
     ("model.vert", "ModelVertex"), ("model.frag", "ModelFragment"), ("edge.vert", "EdgeVertex"),
     ("edge.frag", "EdgeFragment"), ("shadow.frag", "ShadowFragment"), ("cast.vert", "CastVertex"),
-    ("cast.frag", "CastFragment"), ("fake.vert", "FakeVertex"), ("ray.frag", "RayFragment"),
+    ("cast.frag", "CastFragment"), ("fake.vert", "FakeVertex"), ("fake.frag", "FakeFragment"), ("ray.frag", "RayFragment"),
     ("sky.vert", "SkyVertex"), ("sky.frag", "SkyFragment"), ("alt.frag", "AltFragment"),
     ("alt_edge.vert", "AltEdgeVertex"), ("alt_drop.frag", "AltDropFragment"), ("alt_depth.frag", "AltDepthFragment"),
     ("alt_ao.frag", "AltAoFragment"), ("alt_cast.vert", "AltCastVertex"), ("alt_cast.frag", "AltCastFragment"),

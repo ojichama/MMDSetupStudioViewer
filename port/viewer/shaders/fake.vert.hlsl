@@ -11,12 +11,14 @@ cbuffer Frame : register(b0, space1) {
 struct Output {
     float4 position : SV_Position;
     float2 depth : TEXCOORD0;
+    float2 uv : TEXCOORD1;
 };
 
-Output main(float3 position : TEXCOORD0, float3 normal : TEXCOORD1) {
+Output main(float3 position : TEXCOORD0, float3 normal : TEXCOORD1, float2 uv : TEXCOORD2, float4 uv1 : TEXCOORD3) {
     Output output;
     output.position = mul(toScreen, float4(position, 1.0));
     output.depth = output.position.zw;
+    output.uv = uv;
     float part = shiftWorld.w < 0.0 ? (dot(normal, shiftWorld.xyz) > 0.0 ? 1.0 : 0.0) : shiftWorld.w;
     output.position.xy += shiftClip.xy * part;
     return output;

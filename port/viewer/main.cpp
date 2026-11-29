@@ -57,6 +57,7 @@
 #if defined(MDS_VIEWER_HAS_DXIL)
 #include "cast.frag.dxil.h"
 #include "cast.vert.dxil.h"
+#include "fake.frag.dxil.h"
 #include "fake.vert.dxil.h"
 #include "ray.frag.dxil.h"
 #include "alt.frag.dxil.h"
@@ -449,6 +450,8 @@ const ShaderSource kEdgeVertex{MDS_DXIL(edge_vert_dxil), mdsviewer::EdgeVertexMs
 const ShaderSource kEdgeFragment{MDS_DXIL(edge_frag_dxil), mdsviewer::EdgeFragmentMsl(), 0, 0};
 const ShaderSource kCastVertex{MDS_DXIL(cast_vert_dxil), mdsviewer::CastVertexMsl(), 0, 1};
 const ShaderSource kFakeVertex{MDS_DXIL(fake_vert_dxil), mdsviewer::FakeVertexMsl(), 0, 1};
+// 落とす影の形: 主テクスチャのアルファで抜く。
+const ShaderSource kFakeFragment{MDS_DXIL(fake_frag_dxil), mdsviewer::FakeFragmentMsl(), 1, 1};
 const ShaderSource kCastFragment{MDS_DXIL(cast_frag_dxil), mdsviewer::CastFragmentMsl(), 0, 0};
 const ShaderSource kShadowFragment{MDS_DXIL(shadow_frag_dxil), mdsviewer::ShadowFragmentMsl(), 0, 0};
 // ray モード。
@@ -960,11 +963,13 @@ bool CreateModelResources(Renderer& r, const mdssim::MeshView& mesh,
             r.pipelineCast[side] = MakeCastPipeline(r, castVs, castFs, stride, side == 0 ? SDL_GPU_CULLMODE_BACK : SDL_GPU_CULLMODE_NONE);
         // 落とす影の形。引き伸ばすと面の表裏が入れ替わる所があるので、いつも両面を描く。
         SDL_GPUShader* fakeVs = MakeShader(r.device, SDL_GPU_SHADERSTAGE_VERTEX, kFakeVertex);
-        if (fakeVs == nullptr)
+        SDL_GPUShader* fakeFs = MakeShader(r.device, SDL_GPU_SHADERSTAGE_FRAGMENT, kFakeFragment);
+        if (fakeVs == nullptr || fakeFs == nullptr)
             return Fail("落とす影のシェーダー");
         for (int side = 0; side < 2; ++side)
-            r.pipelineFake[side] = MakeCastPipeline(r, fakeVs, castFs, stride, SDL_GPU_CULLMODE_NONE, true);
+            r.pipelineFake[side] = MakeCastPipeline(r, fakeVs, fakeFs, stride, SDL_GPU_CULLMODE_NONE, true, true);
         SDL_ReleaseGPUShader(r.device, fakeVs);
+        SDL_ReleaseGPUShader(r.device, fakeFs);
         if (r.pipelineFake[0] == nullptr || r.pipelineFake[1] == nullptr)
             return Fail("落とす影のパイプライン");
         SDL_ReleaseGPUShader(r.device, castVs);
@@ -1204,6 +1209,10 @@ void BindImages(Renderer& r, SDL_GPURenderPass* pass, const Renderer::MaterialTe
         if (mdsviewer::LookTextAt(i).image) {
             if (i == mdsviewer::kTextHintTexture)
                 hint = images[at];
+            else if (i == mdsviewer::kTextRampTexture)
+                // ランプ画像は、MME と同じく縮小版を使わない（.fx は MipFilter NONE）。横長（1024x8 など）の画像の縮小版では、
+                // 境目の微分が大きい所で黒い点を拾う。
+                bindings[bound++] = {images[at], mdsviewer::LookTextAt(i).repeat ? r.altBase[0] : r.altHint};
             else
                 bindings[bound++] = {images[at], mdsviewer::LookTextAt(i).repeat ? r.sampler : r.clampSampler};
             ++at;
@@ -1439,6 +1448,14 @@ void DrawFakeCast(Renderer& r, SDL_GPUCommandBuffer* cmd, const mdssim::MeshView
                 SDL_PushGPUVertexUniformData(cmd, 0, &frame, sizeof frame);
                 pushed = index;
             }
+            // 画像のアルファで形を抜く（.fx の FakePS と同じ。見せない材質は、薄い板でも形が出るように 0.01 から）。
+            const float cut[4] = {material.diffuse[3], material.texturePath.empty() ? 0.0f : 1.0f,
+                                  group.Hidden() ? mdsviewer::kFakeLimitHidden : mdsviewer::kFakeLimit,
+                                  group.Hidden() ? group.value[mdsviewer::kLookFakeAlpha][0] : 0.0f};
+            SDL_PushGPUFragmentUniformData(cmd, 0, cut, sizeof cut);
+            SDL_GPUTexture* base = i < r.materialTextures.size() ? r.materialTextures[i].base : nullptr;
+            const SDL_GPUTextureSamplerBinding image{base != nullptr ? base : r.white, r.sampler};
+            SDL_BindGPUFragmentSamplers(pass, 0, &image, 1);
             SDL_DrawGPUIndexedPrimitives(pass, material.indexCount, 1, start, 0, 0);
         }
     }

@@ -965,59 +965,65 @@ std::vector<std::string> Choices(const char* all) {
 }
 } // namespace
 
-// 作っているヒント画像を書く（つまみを離したとき・別の画像へ移るとき）。
-void ShadingPanel::SaveHint(Events& events) {
-    if (!hintDirty_)
+// 作っているヒント画像・ランプ画像を書く（つまみを離したとき・別の画像へ移るとき）。
+void ShadingPanel::SaveHint(HintMaker& maker, Events& events) {
+    if (!maker.dirty)
         return;
-    hintDirty_ = false;
+    maker.dirty = false;
     std::string error;
-    hintMessage_ = SaveHintPng(hintFile_, hintRamp_, error) ? std::string() : error;
-    events.altChanged = events.altChanged || hintMessage_.empty(); // 自動の書き出しにも乗せる
+    maker.message = SaveHintPng(maker.file, maker.ramp, error) ? std::string() : error;
+    events.altChanged = events.altChanged || maker.message.empty(); // 自動の書き出しにも乗せる
 }
 
-bool ShadingPanel::DrawHintMaker(const Scene& scene, std::string& text, const std::string& fallback, bool grey, float full, Events& events) {
+bool ShadingPanel::DrawHintMaker(const Scene& scene, std::string& text, const std::string& fallback, mdsui::HintKind kind, float full,
+                                 Events& events) {
+    const bool rampKind = kind == mdsui::HintKind::Ramp;
+    HintMaker& maker = rampKind ? rampMaker_ : hintMaker_;
+    ImGui::PushID(rampKind ? "rampMaker" : "hintMaker");
     bool changedText = false;
     const std::string file = text.empty() ? fallback : text;
     const std::string path = file.empty() ? std::string() : LookImagePath(modelPath_, file);
-    if (path != hintFile_) {
-        SaveHint(events);
-        hintFile_ = path;
-        hintOwn_ = !path.empty() && LoadHintPng(path, hintRamp_);
-        hintEdit_ = mdsui::HintEditState();
-        hintMessage_.clear();
+    if (path != maker.file) {
+        SaveHint(maker, events);
+        maker.file = path;
+        maker.own = !path.empty() && LoadHintPng(path, maker.ramp);
+        maker.edit = mdsui::HintEditState();
+        maker.message.clear();
     }
     // 新しい画像を作って、このグループに入れる。
     const auto create = [&](const HintRamp& ramp) {
         const std::size_t slash = modelPath_.find_last_of("/\\");
         const std::string folder = (slash == std::string::npos ? std::string() : modelPath_.substr(0, slash + 1)) + "hint/";
         std::set<std::string> taken;
-        const std::string stem = "hint_" + FxFileStem(scene.look.groups[static_cast<std::size_t>(group_)].name, group_, taken);
+        const std::string stem = std::string(rampKind ? "ramp_" : "hint_") +
+                                 FxFileStem(scene.look.groups[static_cast<std::size_t>(group_)].name, group_, taken);
         const std::string made = FreeHintPath(folder, stem);
         std::string error;
         if (!SDL_CreateDirectory(folder.c_str()) || !SaveHintPng(made, ramp, error)) {
-            hintMessage_ = error.empty() ? std::string("hint フォルダを作れません: ") + SDL_GetError() : error;
+            maker.message = error.empty() ? std::string("hint フォルダを作れません: ") + SDL_GetError() : error;
             return;
         }
         text = LookImageFromPath(modelPath_, made);
-        hintFile_ = LookImagePath(modelPath_, text);
-        hintRamp_ = ramp;
-        hintOwn_ = true;
-        hintEdit_ = mdsui::HintEditState();
-        events.hintPath = hintFile_;
-        events.hintPixels = RenderHint(hintRamp_);
+        maker.file = LookImagePath(modelPath_, text);
+        maker.ramp = ramp;
+        maker.own = true;
+        maker.edit = mdsui::HintEditState();
+        events.hintPath = maker.file;
+        events.hintPixels = RenderHint(maker.ramp);
         changedText = true;
     };
-    if (!hintOwn_) {
-        if (mdsui::PillButton("ヒント画像を自分で作る###hintCreate", {full, mdsui::Sc(26.0f)}, mdsui::Pill::Primary)) {
+    if (!maker.own) {
+        if (mdsui::PillButton(rampKind ? "ランプ画像を自分で作る###hintCreate" : "ヒント画像を自分で作る###hintCreate", {full, mdsui::Sc(26.0f)},
+                              mdsui::Pill::Primary)) {
             // いまの画像があれば、それに近いものから始める。
-            HintRamp ramp = DefaultHint();
+            HintRamp ramp = rampKind ? DefaultRamp() : DefaultHint();
             std::string error;
             const DecodedImage image = path.empty() ? DecodedImage{} : DecodeImageFile(path, error);
             if (!image.rgba.empty()) {
                 std::vector<std::array<float, 4>> row;
                 for (Uint32 x = 0; x < image.width; ++x) {
                     const Uint8* p = image.rgba.data() + x * 4;
-                    row.push_back({p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f, p[3] / 255.0f});
+                    row.push_back({p[0] / 255.0f, p[1] / 255.0f, p[2] / 255.0f, rampKind ? 1.0f : p[3] / 255.0f});
                 }
                 ramp = HintFromRow(row);
             }
@@ -1027,23 +1033,24 @@ bool ShadingPanel::DrawHintMaker(const Scene& scene, std::string& text, const st
             ImGui::SetTooltip("いまの画像に近いものから始める（元の画像は変えない）。モデルの隣の hint フォルダに、新しい画像ができる");
     } else {
         ImGui::PushID("hintEditor");
-        if (mdsui::HintEditor(hintRamp_, hintEdit_, full, std::min(mdsui::Sc(120.0f), full * 0.4f), grey)) {
-            hintDirty_ = true;
-            events.hintPath = hintFile_;
-            events.hintPixels = RenderHint(hintRamp_);
+        if (mdsui::HintEditor(maker.ramp, maker.edit, full, std::min(mdsui::Sc(120.0f), full * 0.4f), kind)) {
+            maker.dirty = true;
+            events.hintPath = maker.file;
+            events.hintPixels = RenderHint(maker.ramp);
         }
         ImGui::PopID();
         if (mdsui::PillButton("別の画像として複製する###hintCopy", {full, mdsui::Sc(24.0f)}, mdsui::Pill::Soft)) {
-            SaveHint(events);
-            create(hintRamp_);
+            SaveHint(maker, events);
+            create(maker.ramp);
         }
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("同じ画像を使っているほかのグループは変えずに、このグループだけ別の画像にする");
-        if (hintDirty_ && !ImGui::IsAnyItemActive())
-            SaveHint(events);
+        if (maker.dirty && !ImGui::IsAnyItemActive())
+            SaveHint(maker, events);
     }
-    if (!hintMessage_.empty())
-        ImGui::TextWrapped("%s", hintMessage_.c_str());
+    if (!maker.message.empty())
+        ImGui::TextWrapped("%s", maker.message.c_str());
+    ImGui::PopID();
     return changedText;
 }
 
@@ -1051,10 +1058,10 @@ bool ShadingPanel::DrawHintMaker(const Scene& scene, std::string& text, const st
 void ShadingPanel::DrawAltHint(const Scene& scene, const AltMaterial& m, float full) {
     const std::string file = m.text[kAltHint].empty() ? AltDefaultHint(scene.alt.root) : m.text[kAltHint];
     const std::string path = file.empty() ? std::string() : LookImagePath(modelPath_, file);
-    if (hintOwn_ && path == hintFile_) { // 作っている画像は、書く前のものを見せる
+    if (hintMaker_.own && path == hintMaker_.file) { // 作っている画像は、書く前のものを見せる
         hint_.clear();
         hintLights_ = false;
-        const std::vector<std::uint8_t> row = RenderHint(hintRamp_, 256, 1);
+        const std::vector<std::uint8_t> row = RenderHint(hintMaker_.ramp, 256, 1);
         for (std::size_t x = 0; x < row.size(); x += 4) {
             hint_.push_back({row[x] / 255.0f, row[x + 1] / 255.0f, row[x + 2] / 255.0f, row[x + 3] / 255.0f});
             hintLights_ = hintLights_ || row[x + 3] < 254;
@@ -1546,7 +1553,7 @@ void ShadingPanel::DrawAlt(const Scene& scene, Events& events) {
         }
     }
     if (altTab_ == 0) {
-        if (DrawHintMaker(scene, m.text[kAltHint], AltDefaultHint(alt.root), false, full, events))
+        if (DrawHintMaker(scene, m.text[kAltHint], AltDefaultHint(alt.root), mdsui::HintKind::Alt, full, events))
             events.altChanged = true;
         DrawAltHint(scene, m, full);
     }
@@ -1685,10 +1692,13 @@ void ShadingPanel::DrawSections(const Scene& scene, LookGroup& group, Events& ev
             char id[32];
             SDL_snprintf(id, sizeof id, "##rowMenu%d", field);
             ClipMenu(id, group, {field}, "コピー", "貼り付け", events);
-            if (field == ~kTextHintTexture) { // 影のなりやすさマップも、同じ所で作れる（白黒だけ）
+            if (field == ~kTextHintTexture || field == ~kTextRampTexture) {
+                // 影のなりやすさマップ（白黒だけ）とランプ画像（色を掛ける）も、AlternativeFull のヒント画像と同じ画面で作れる。
+                const int text = ~field;
                 Events made;
-                if (DrawHintMaker(scene, group.text[kTextHintTexture], std::string(), true, full, made)) {
-                    PrepareForImage(group, kTextHintTexture);
+                if (DrawHintMaker(scene, group.text[text], std::string(), text == kTextRampTexture ? mdsui::HintKind::Ramp : mdsui::HintKind::Grey,
+                                  full, made)) {
+                    PrepareForImage(group, text);
                     events.lookChanged = true;
                 }
                 if (!made.hintPixels.empty()) {

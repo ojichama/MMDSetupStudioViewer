@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -75,6 +76,16 @@ int main() {
     for (const HintPreset& preset : HintPresets())
         presets = presets && !preset.ramp.shade.empty() && HintFromText(HintToText(preset.ramp), back);
     Check(presets, "ひな形");
+    // ランプ画像（色に直接掛ける）: 影の側も真っ黒にしない・光の側は材質の色のまま・ハイライトは無い。
+    const auto rampOk = [](const HintRamp& r) {
+        const auto dark = EvalHint(r, 0.0f), lit = EvalHint(r, 1.0f);
+        return r.light.empty() && !r.shade.empty() && std::min({dark[0], dark[1], dark[2]}) > 0.3f &&
+               Near(lit[0], 1.0f) && Near(lit[1], 1.0f) && Near(lit[2], 1.0f);
+    };
+    bool ramps = rampOk(DefaultRamp()) && RampPresets().size() >= 5;
+    for (const HintPreset& preset : RampPresets())
+        ramps = ramps && rampOk(preset.ramp) && HintFromText(HintToText(preset.ramp), back);
+    Check(ramps, "ランプ画像のひな形（影も黒くしない・光は材質の色・ハイライトなし）");
     std::printf(failed ? "\n%d 件失敗\n" : "\n全部通った\n", failed);
     return failed ? 1 : 0;
 }

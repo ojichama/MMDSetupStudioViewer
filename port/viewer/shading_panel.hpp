@@ -83,9 +83,17 @@ private:
     void DrawRay(const Scene& scene, Events& events);
     void DrawAlt(const Scene& scene, Events& events);
     void DrawGroupClip(const Scene& scene, Events& events);
-    // ヒント画像を作る・直す所。text は画像の場所（alt・fx フォルダから見た場所）。text が変わったら true。
-    bool DrawHintMaker(const Scene& scene, std::string& text, const std::string& fallback, bool grey, float full, Events& events);
-    void SaveHint(Events& events);
+    // 作っているヒント画像・ランプ画像。
+    struct HintMaker {
+        std::string file = "?"; // 調べた画像
+        bool own = false, dirty = false; // ここで作った画像か、まだ書いていないか
+        HintRamp ramp;
+        mdsui::HintEditState edit;
+        std::string message;
+    };
+    // ヒント画像・ランプ画像を作る・直す所。text は画像の場所（alt・fx フォルダから見た場所）。text が変わったら true。
+    bool DrawHintMaker(const Scene& scene, std::string& text, const std::string& fallback, mdsui::HintKind kind, float full, Events& events);
+    void SaveHint(HintMaker& maker, Events& events);
     void DrawAltShadowSystem(const Scene& scene, const AltMaterial& m, float full, Events& events);
     void DrawAltDrop(const Scene& scene, AltMaterial& m, float full, Events& events);
     void DrawAltHint(const Scene& scene, const AltMaterial& material, float full);
@@ -106,12 +114,9 @@ private:
     std::vector<std::string> skies_; // その Skybox の中の、空のフォルダの名前
     int imageGroup_ = 0, imageText_ = -1; // 画像を選んでいる項目
     std::string modelPath_;
-    // 作っているヒント画像。
-    std::string hintFile_ = "?"; // 調べた画像
-    bool hintOwn_ = false, hintDirty_ = false; // ここで作った画像か、まだ書いていないか
-    HintRamp hintRamp_;
-    mdsui::HintEditState hintEdit_;
-    std::string hintMessage_;
+    // 作っているヒント画像（AlternativeFull のヒント・影のなりやすさマップ）と、ランプ画像。
+    // ランプ画像は、影のなりやすさマップと同じ見出しに並ぶので、別に持つ。
+    HintMaker hintMaker_, rampMaker_;
     bool groupPasteHovered_ = false, groupCanPaste_ = false; // 「貼り付け」に重ねているか、貼れる値か
     int altTab_ = 0;                  // AlternativeFull モードの、開いているタブ
     std::string hintPath_ = "?";      // 読んであるヒント画像（下の列の元）
